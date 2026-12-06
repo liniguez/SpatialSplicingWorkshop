@@ -35,20 +35,24 @@ cat("> **Note:** the workshop data could not be downloaded when this page was",
 Most spatial transcriptomics studies stop at gene expression, but many genes
 are spliced differently from one region of a tissue to the next. Short-read
 Visium libraries read only the 3' end of each transcript, so they almost never
-see the exon junctions that tell isoforms apart. Sequencing the same full-length
-cDNA with Oxford Nanopore (ONT) long reads keeps both the spatial barcode
-and the whole transcript, so exon inclusion can be measured spot by spot.
+see the exon junctions that tell isoforms apart. Sequencing the same
+full-length cDNA with Oxford Nanopore (ONT) long reads keeps both the spatial
+barcode and the whole transcript, so exon inclusion can be measured spot by
+spot.
 
 In this workshop we follow a mouse olfactory bulb (MOB) Visium section
-sequenced with ONT from the output of the long-read pipeline **LiteraC** to a
-list of exons whose inclusion sets one layer of the bulb apart. We first
-read LiteraC's quality control to decide whether the library is good enough
-for splicing analysis, then find the layers of the tissue from gene
-expression, and finally measure exon inclusion (PSI) per layer.
+sequenced with ONT, from the output of the long-read pipeline **LiteraC** to a
+list of exons whose inclusion sets one layer of the bulb apart. We first read
+LiteraC's quality control to decide whether the library is good enough for
+splicing analysis. We then look for the layers of the tissue three ways: as if
+the spots were single cells, with the spatial clustering of BANKSY, and with
+the authors' annotation. Finally we measure exon inclusion (PSI) per layer and
+compare it with VastDB.
 
 ## Prerequisites
 
-* Basic R and familiarity with `SummarizedExperiment`-like objects.
+* Basic R and the `dplyr` verbs and pipe (`%>%`).
+* Familiarity with `SummarizedExperiment`-like objects.
 * Basic notions of RNA splicing (exons, introns, splice junctions).
 * No previous experience with spatial data or long reads is needed.
 
@@ -58,6 +62,8 @@ Useful background:
 * [OSTA: Orchestrating Spatial Transcriptomics Analyses](https://lmweber.org/OSTA/)
 * Singh *et al.* (2024), BANKSY unifies cell typing and tissue domain
   segmentation. *Nature Genetics*.
+* [VastDB](https://vastdb.crg.eu): an atlas of alternative splicing across
+  tissues and species.
 
 ## Participation
 
@@ -67,21 +73,22 @@ and try the exercises when asked.
 
 ## R / Bioconductor packages used
 
-`SpatialExperiment`, `SingleCellExperiment`, `DropletUtils`, `anndataR`,
-`scrapper`, `Banksy`, `ggplot2`, `dplyr`, and this workshop package,
-`SpatialSplicingWorkshop`, which holds the helper functions.
+`SpatialExperiment`, `SingleCellExperiment`, `scrapper`, `scater`, `scran`,
+`bluster`, `Banksy`, `anndataR`, `ggplot2`, `dplyr`, and this workshop
+package, `SpatialSplicingWorkshop`, which holds the helper functions.
 
 ## Time outline
 
-| Activity                                                    | Time   |
-|-------------------------------------------------------------|--------|
-| Introduction: splicing, Visium and long reads               | 10 min |
-| LiteraC: the pipeline and its quality control               | 15 min |
-| Gene expression in space: `SpatialExperiment`, QC, layers   | 25 min |
-| Splicing counts: from reads per spot to PSI per layer       | 15 min |
-| Layer-specific exons, a permutation control and examples    | 20 min |
-| Wrap-up and questions                                       |  5 min |
-| **Total**                                                   | **90 min** |
+| Activity                                                        | Time   |
+|-----------------------------------------------------------------|--------|
+| Introduction: splicing, Visium and long reads                   | 10 min |
+| LiteraC: the pipeline and its quality control                   | 15 min |
+| A `SpatialExperiment` and spot QC                               | 10 min |
+| Finding the layers: single-cell style, BANKSY, authors' layers  | 20 min |
+| Splicing counts: from reads per spot to PSI per layer, VastDB   | 15 min |
+| Layer-specific exons and a permutation control                  | 15 min |
+| Wrap-up and questions                                           |  5 min |
+| **Total**                                                       | **90 min** |
 
 ## Workshop goals and objectives
 
@@ -90,15 +97,18 @@ and try the exercises when asked.
 * Understand what long reads add to spatial transcriptomics.
 * Understand how a long-read pipeline turns raw reads into gene and
   splicing counts per spot, and what can go wrong on the way.
-* Understand why exon inclusion must be pooled over many spots.
+* Understand why spots are not cells, and why exon inclusion must be pooled
+  over many spots.
 
 ### Learning objectives
 
-* Judge a long-read spatial library from the LiteraC QC plots.
-* Build a `SpatialExperiment` from LiteraC's gene counts and find tissue
-  layers with BANKSY.
+* Judge a long-read spatial library from the LiteraC QC.
+* Build a `SpatialExperiment` from a count matrix, spot coordinates and a
+  tissue image.
+* Contrast a non-spatial clustering with BANKSY spatial domains and a
+  reference annotation.
 * Compute PSI per layer from inclusion and exclusion reads, with a coverage
-  filter.
+  filter, and look the exons up in VastDB.
 * Find layer-specific exons and estimate how many would appear by chance.
 
 # Introduction: splicing, Visium and long reads
@@ -129,8 +139,8 @@ and *which exons* it contains.
 # LiteraC: from raw reads to counts
 
 LiteraC is a Snakemake pipeline for single-cell and spatial libraries sequenced
-with ONT or PacBio Kinnex. It is started with a single command,
-`literaC`, which takes every pipeline parameter as an option:
+with ONT or PacBio Kinnex. It is started with a single command, `literaC`,
+which takes every pipeline parameter as an option:
 
 ```{bash literac-run, eval = FALSE}
 literaC --samples samples.tsv \
@@ -141,9 +151,8 @@ literaC --samples samples.tsv \
         -o MOB_run -j 16
 ```
 
-For a Visium library the barcode whitelist is the list of Visium spot barcodes
-of the slide version; `--Strand Rev` is for 3' libraries primed with
-oligo(dT).
+For a Visium library the barcode whitelist is the list of spot barcodes of the
+slide; `--Strand Rev` is for 3' libraries primed with oligo(dT).
 
 ## What the pipeline does
 
@@ -160,14 +169,13 @@ oligo(dT).
 
 Two outputs feed the analysis in R:
 
-* `results/oarfish/<id>.OF_mod.genes.{matrix.mtx,features.tsv,barcodes.tsv}`:
-  gene counts per spot.
+* `results/oarfish/<id>.OF_mod.genes.*`: gene counts per spot.
 * `results/splicepy/<id>.rawbc.h5ad`: splicing counts per exon and spot.
 
 ## Quality control
 
-LiteraC writes its QC under `QC/`. We read the main tables with
-`readLiteraCQC()`.
+LiteraC writes its QC under `QC/`. The workshop data holds the small tables
+and one of LiteraC's own plots; each table has its reader.
 
 ```{r load-packages}
 library(SpatialSplicingWorkshop)
@@ -178,8 +186,7 @@ library(patchwork)
 theme_set(theme_bw(base_size = 11))
 
 sample_id <- "MOB1_spatial"
-qc <- readLiteraCQC(file.path(data_dir, "QC"), sample_id)
-names(qc)
+qc_file <- function(suffix) file.path(data_dir, "QC", paste0(sample_id, ".", suffix))
 ```
 
 ### How many reads survive each step?
@@ -190,13 +197,10 @@ a wrong whitelist or adapter, few mapped reads a contaminated or degraded
 library, and a big loss at deduplication a library sequenced past saturation.
 
 ```{r qc-funnel, fig.width = 5, fig.height = 4}
-main_steps <- c("RawReads", "ReadswithBarcodes", "MappedReads",
-                "DeduplicatedReads", "Filtered_Reads", "Reads_Assigned2gene")
-qc$funnel |>
-    filter(Step %in% main_steps, !is.na(Reads)) |>
-    mutate(Step = droplevels(Step)) |>
-    mutate(Percent = 100 * Reads / Reads[Step == "RawReads"]) |>
-    ggplot(aes(x = Step, y = Reads / 1e6)) +
+funnel <- readReadFunnel(qc_file("number_summary.txt"))
+funnel
+
+ggplot(funnel, aes(x = Step, y = Reads / 1e6)) +
     geom_col(fill = "steelblue") +
     geom_text(aes(label = sprintf("%.0f%%", Percent)), vjust = -0.3, size = 3) +
     labs(x = NULL, y = "Reads (millions)") +
@@ -210,17 +214,17 @@ junctions. The length of the aligned reads, and above all the number of
 introns they span, tell us how much splicing information the library holds.
 
 ```{r qc-lengths, fig.width = 9, fig.height = 3.5}
-p_len <- qc$read_lengths |>
-    mutate(Length = pmin(Length, 5000)) |>
+p_len <- readReadLengths(qc_file("mapped_length.tab")) %>%
+    mutate(Length = pmin(Length, 5000)) %>%
     ggplot(aes(x = Length, weight = Count)) +
     geom_histogram(binwidth = 50, fill = "orange") +
     labs(x = "Aligned length (nt)", y = "Reads")
 
-p_int <- qc$introns |>
+p_int <- readIntronsPerRead(qc_file("introns_per_read.tsv")) %>%
     mutate(Introns = cut(N, c(-Inf, 0, 5, 10, Inf),
-                         labels = c("0", "1-5", "6-10", ">10"))) |>
-    group_by(Introns) |>
-    summarise(Reads = sum(Reads)) |>
+                         labels = c("0", "1-5", "6-10", ">10"))) %>%
+    group_by(Introns) %>%
+    summarise(Reads = sum(Reads)) %>%
     ggplot(aes(x = Introns, y = Reads, fill = Introns)) +
     geom_col(show.legend = FALSE) +
     scale_fill_manual(values = c("#E597B9", "#CE78B3", "#AD5FAD", "#834BA0")) +
@@ -235,71 +239,88 @@ Most bases should be in exons (CDS and UTRs). Many intronic bases point to
 nuclear pre-mRNA or genomic DNA; many intergenic bases to genomic DNA or an
 incomplete annotation.
 
-```{r qc-features, fig.width = 9, fig.height = 3.5}
+```{r qc-features, fig.width = 3, fig.height = 4}
 feat_colors <- c(CDS = "#48448E", UTR = "#8CCC58",
                  Intronic = "#FC4D97", Intergenic = "#B82578")
-p_feat <- qc$features |>
-    filter(metric %in% c("PCT_CODING_BASES", "PCT_UTR_BASES",
-                         "PCT_INTRONIC_BASES", "PCT_INTERGENIC_BASES")) |>
-    mutate(Feature = factor(c(PCT_CODING_BASES = "CDS", PCT_UTR_BASES = "UTR",
-                              PCT_INTRONIC_BASES = "Intronic",
-                              PCT_INTERGENIC_BASES = "Intergenic")[metric],
-                            levels = rev(names(feat_colors)))) |>
-    ggplot(aes(x = "", y = value, fill = Feature)) +
+readFeatureStats(qc_file("feature_stats.txt")) %>%
+    mutate(Feature = factor(Feature, levels = rev(names(feat_colors)))) %>%
+    ggplot(aes(x = "", y = Fraction, fill = Feature)) +
     geom_col() +
     scale_fill_manual(values = feat_colors) +
     labs(x = NULL, y = "Fraction of aligned bases")
-
-## Gene body coverage: 5' to 3' along housekeeping genes.
-p_body <- qc$genebody |>
-    group_by(sample) |>
-    mutate(Coverage = Coverage / max(Coverage)) |>
-    ggplot(aes(x = Percentile, y = Coverage)) +
-    geom_line(linewidth = 1, colour = "darkgreen") +
-    labs(x = "Gene body percentile (5' -> 3')", y = "Relative coverage")
-
-p_feat + p_body + plot_layout(widths = c(1, 3))
 ```
 
-The gene body coverage is informative for long reads. 3' Visium libraries are
-primed at the polyA tail, so coverage rises towards the 3' end; the flatter
-the curve, the more full-length the molecules, and the more exons each read
-can report on.
+### Do the reads cover whole transcripts?
+
+LiteraC maps the reads to a set of housekeeping transcripts and plots their
+coverage from the 5' to the 3' end. A 3' Visium library is primed at the
+polyA tail, so coverage rises towards the 3' end; the flatter the curve, the
+more full-length the molecules, and the more exons each read reports on.
+
+```{r qc-coverage, echo = FALSE, out.width = "70%"}
+knitr::include_graphics(qc_file("TranscriptCoverage.png"))
+```
 
 ### Is the library saturated?
 
-`satperBC` compares, for each barcode, the reads before and after UMI
-deduplication: saturation = 1 - molecules / reads. A value close to 1 means
-that more sequencing would mostly find the same molecules again.
+Saturation compares, for each barcode, the reads before and after UMI
+deduplication: 1 - molecules / reads. A value close to 1 means that more
+sequencing would mostly find the same molecules again.
 
 ```{r qc-saturation, fig.width = 5, fig.height = 4}
-qc$saturation |>
-    filter(Count_File1 > 0) |>
-    ggplot(aes(x = Count_File1, y = as.numeric(Saturation))) +
+readSaturation(qc_file("satperBC.tab.gz")) %>%
+    filter(Reads > 0) %>%
+    ggplot(aes(x = Reads, y = Saturation)) +
     geom_point(alpha = 0.2, size = 0.6) +
     scale_x_log10() +
     labs(x = "Reads per barcode", y = "Saturation")
 ```
 
-> **Exercise 1.** From the plots above, what share of the raw reads reach a
-> gene? What share of the mapped reads span at least one intron? Would you
-> sequence this library deeper?
+> **Exercise 1.** What share of the raw reads reach a gene? What share of the
+> mapped reads span at least one intron? Would you sequence this library
+> deeper?
 
-# Gene expression in space
+# A `SpatialExperiment` of the section
 
-## A `SpatialExperiment` from LiteraC
+A `SpatialExperiment` needs three things: the count matrix (genes x spots), the
+position of each spot (and whether it lies under the tissue), and, optionally,
+an image of the tissue.
 
-`readLiteraCSpatial()` reads the oarfish gene matrix and joins it to the spot
-coordinates and tissue image of the Space Ranger `spatial/` folder.
+```{r read-counts}
+counts_file <- function(suffix) {
+    file.path(data_dir, "counts", paste0(sample_id, ".genes.", suffix))
+}
+counts <- Matrix::readMM(counts_file("matrix.mtx.gz"))
+counts <- as(counts, "CsparseMatrix")
+genes <- read.delim(counts_file("features.tsv.gz"), header = FALSE,
+                    col.names = c("ID", "Symbol"))
+barcodes <- readLines(counts_file("barcodes.tsv.gz"))
+dimnames(counts) <- list(genes$ID, barcodes)
+dim(counts)
 
-```{r read-spe}
-spe <- readLiteraCSpatial(
-    oarfish_prefix = file.path(data_dir, "oarfish",
-                               paste0(sample_id, ".OF_mod.genes.")),
-    spatial_dir = file.path(data_dir, "spatial"),
+spots <- read.delim(file.path(data_dir, "spatial", "spots.tsv.gz"))
+head(spots)
+```
+
+```{r build-spe}
+spe <- SpatialExperiment(
+    assays = list(counts = counts[, spots$barcode]),
+    rowData = DataFrame(genes, row.names = genes$ID),
+    colData = DataFrame(spots, row.names = spots$barcode),
+    spatialCoordsNames = c("pxl_col_in_fullres", "pxl_row_in_fullres"),
     sample_id = "MOB")
+spe$in_tissue <- spe$in_tissue == 1
+
+images <- read.delim(file.path(data_dir, "spatial", "images.tsv"))
+spe <- addImg(spe,
+              imageSource = file.path(data_dir, "spatial", images$file),
+              scaleFactor = images$scale_factor,
+              sample_id = "MOB", image_id = images$image_id)
 spe
-table(in_tissue = spe$in_tissue)
+```
+
+```{r image, fig.width = 4, fig.height = 4}
+plot(imgRaster(spe))
 ```
 
 ## Quality control per spot
@@ -307,24 +328,27 @@ table(in_tissue = spe$in_tissue)
 We compute the reads per spot, the genes detected and the share of
 mitochondrial reads with `scrapper`.
 
-```{r spot-qc}
+```{r spot-qc, fig.width = 10, fig.height = 4}
 mt_genes <- rownames(spe)[grepl("^mt-", rowData(spe)$Symbol)]
 spe <- scrapper::quickRnaQc.se(spe, subsets = list(Mt = mt_genes),
                                assay.type = "counts")
 
 ## Clip the colour scale at the 5th and 95th percentiles.
 clip <- function(x) pmin(pmax(x, quantile(x, 0.05)), quantile(x, 0.95))
-spots <- as.data.frame(colData(spe)) |>
+spot_df <- as.data.frame(colData(spe)) %>%
     mutate(Genes = clip(detected), Reads = clip(sum))
 
-(plotSpots(spots, "Genes", title = "Genes detected") +
-        scale_color_viridis_c()) +
-    (plotSpots(spots, "Reads", title = "Reads") + scale_color_viridis_c())
+plotSpots(spot_df, "in_tissue", title = "Under the tissue") +
+    scale_color_manual(values = c(`TRUE` = "grey25", `FALSE` = "grey80")) +
+    plotSpots(spot_df, "Genes", title = "Genes detected") +
+    scale_color_viridis_c() +
+    plotSpots(spot_df, "Reads", title = "Reads") +
+    scale_color_viridis_c()
 ```
 
-Spots outside the tissue should have few reads; if they do not, the
-library has ambient RNA or barcode mix-ups. We keep the spots under the
-tissue.
+Spots outside the tissue should have few reads; if they do not, the library
+has ambient RNA or barcode mix-ups. We keep the spots under the tissue,
+normalise, and reduce the dimensions.
 
 ```{r in-tissue}
 spe <- spe[, spe$in_tissue]
@@ -333,70 +357,116 @@ spe <- scrapper::chooseRnaHvgs.se(spe)
 spe <- scrapper::runPca.se(spe, features = rowData(spe)$hvg, number = 50)
 ```
 
-## The layers of the olfactory bulb
+# Finding the layers of the olfactory bulb
 
 The olfactory bulb is built in concentric layers: from the outside in, the
-olfactory nerve layer (ONL), glomerular layer (GL), external plexiform layer
-(EPL), mitral cell layer (MCL), internal plexiform layer (IPL) and granule cell
-layer (GCL). We find them with **BANKSY**, which clusters each spot on its own
-expression and on the mean expression of its neighbours. `lambda` sets the
-weight of the neighbours: `lambda = 0` is a non-spatial clustering.
+olfactory nerve layer, glomerular layer, external plexiform layer, mitral cell
+layer, internal plexiform layer and granule cell layer. Can we find them from
+gene expression?
+
+## Spots as if they were single cells
+
+We first analyse the spots the way we would analyse single cells: a UMAP
+of the principal components and a graph-based clustering.
+
+```{r sc-style}
+set.seed(2026)
+spe <- scater::runUMAP(spe, dimred = "PCA")
+spe$sc_cluster <- scran::clusterCells(
+    spe, use.dimred = "PCA",
+    BLUSPARAM = bluster::SNNGraphParam(k = 20, cluster.fun = "louvain"))
+table(spe$sc_cluster)
+```
+
+```{r sc-style-plots, fig.width = 10, fig.height = 4.5}
+umap_df <- data.frame(reducedDim(spe, "UMAP"), cluster = spe$sc_cluster)
+p_umap <- ggplot(umap_df, aes(x = UMAP1, y = UMAP2, color = cluster)) +
+    geom_point(size = 0.6) +
+    labs(title = "UMAP: spots as cells") +
+    guides(color = guide_legend(override.aes = list(size = 3)))
+p_tissue <- plotSpots(as.data.frame(colData(spe)), "sc_cluster", size = 2,
+                      title = "The same clusters on the tissue") +
+    labs(color = "cluster")
+p_umap + p_tissue
+```
+
+The UMAP looks like a single-cell dataset with neat clusters, but on the
+tissue the clusters only partly follow the layers. A spot is not a cell: it
+mixes several cells, and neighbouring spots share cell types. A clustering that
+ignores where each spot is throws that information away.
+
+## Spatial domains with BANKSY
+
+**BANKSY** clusters each spot on its own expression *and* on the expression
+of its neighbours, so spots of the same layer stick together. `lambda` sets
+the weight of the neighbourhood; with `compute_agf = TRUE` BANKSY also uses
+how expression changes around each spot (the azimuthal Gabor filter), which
+helps with thin layers.
 
 ```{r banksy}
 library(Banksy)
 spe <- computeBanksy(spe, assay_name = "logcounts", k_geom = 10,
                      coord_names = c("array_row", "array_col"),
                      compute_agf = TRUE)
-spe <- runBanksyPCA(spe, npcs = 40, lambda = c(0, 0.1), use_agf = TRUE)
-spe <- clusterBanksy(spe, dimred = "PCA_M1_lam0", resolution = 0.4,
-                     k_neighbors = 25)
+spe <- runBanksyPCA(spe, npcs = 40, lambda = 0.1, use_agf = TRUE)
 spe <- clusterBanksy(spe, dimred = "PCA_M1_lam0.1", resolution = 0.4,
                      k_neighbors = 25)
-spe <- connectClusters(spe, map_to = "clust_PCA_M1_lam0.1_k25_res0.4")
+spe$banksy <- spe$clust_PCA_M1_lam0.1_k25_res0.4
 ```
 
-```{r banksy-plot, fig.width = 9, fig.height = 4}
-spots <- as.data.frame(colData(spe))
-(plotSpots(spots, "clust_PCA_M1_lam0_k25_res0.4", title = "lambda = 0 (non-spatial)") +
-        labs(color = "Cluster")) +
-    (plotSpots(spots, "clust_PCA_M1_lam0.1_k25_res0.4", title = "lambda = 0.1 (BANKSY)") +
-        labs(color = "Cluster"))
+```{r banksy-plot, fig.width = 10, fig.height = 4.5}
+plotSpots(as.data.frame(colData(spe)), "sc_cluster", size = 2,
+          title = "Single-cell style") + labs(color = "cluster") +
+    plotSpots(as.data.frame(colData(spe)), "banksy", size = 2,
+              title = "BANKSY (lambda = 0.1)") + labs(color = "domain")
 ```
 
-We compare the BANKSY domains with a published annotation of the layers of
-the same tissue (GSE153859).
+## The authors' annotation
 
-```{r reference}
-ref <- read.delim(file.path(data_dir, "reference", "MOB_layers_GSE153859.tsv"))
-layer_order <- intersect(c("GCL", "IPL", "MCL", "EPL", "GL", "ONL"),
-                         unique(ref$layer))
-layer_order <- c(layer_order, setdiff(sort(unique(ref$layer)), layer_order))
-spe$Layer <- factor(ref$layer[match(spe$barcode, ref$barcode)],
-                    levels = layer_order)
+Finally we load the layers that the authors annotated for each spot.
+
+```{r layers}
+layers <- read.delim(file.path(data_dir, "annotation", "layers.tsv"))
+spe$Layer <- factor(layers$layer[match(spe$barcode, layers$barcode)])
+table(spe$Layer, useNA = "ifany")
 layer_cols <- layerColors(levels(spe$Layer))
-
-table(BANKSY = spe$clust_PCA_M1_lam0.1_k25_res0.4, Layer = spe$Layer)
 ```
 
-```{r reference-plot, fig.width = 5, fig.height = 4}
-plotSpots(as.data.frame(colData(spe)), "Layer", size = 2, title = "Layers") +
+```{r layers-plot, fig.width = 5, fig.height = 4.5}
+plotSpots(as.data.frame(colData(spe)), "Layer", size = 2,
+          title = "Authors' layers") +
     scale_color_manual(values = layer_cols, na.value = "grey85")
 ```
 
-From here on we use these layers to group the spots.
+How well does each clustering recover these layers? The adjusted Rand index
+(ARI) is 1 when two partitions agree and around 0 when they agree only by
+chance.
+
+```{r ari}
+annotated <- !is.na(spe$Layer)
+c(single_cell_style = bluster::pairwiseRand(spe$Layer[annotated],
+                                            spe$sc_cluster[annotated], mode = "index"),
+  banksy = bluster::pairwiseRand(spe$Layer[annotated],
+                                 spe$banksy[annotated], mode = "index"))
+
+table(BANKSY = spe$banksy, Layer = spe$Layer)
+```
+
+From here on we group the spots by the authors' layers.
 
 > **Exercise 2.** Plot the expression of a layer marker on the tissue, for
-> example *Nrgn* or *Apoe*. Hint: find the gene ID with
-> `rowData(spe)$Symbol == "Nrgn"`, then add the `logcounts` of that row to
-> `spots` and use `plotSpots()`.
+> example *Nrgn*, *Apoe* or *Cox8a*. Hint:
+> `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
+> `logcounts(spe)[id, ]` as a column of `as.data.frame(colData(spe))` and use
+> `plotSpots()`. Try `lambda = 0.2` in BANKSY: does the ARI change?
 
 # Splicing counts per spot
 
-`readSplicepy()` reads the splicepy output and orders its spots like `spe`,
-so the layers come with them.
+`readSplicepy()` reads the splicing counts of LiteraC and orders the spots
+like `spe`, so the layers come with them.
 
 ```{r read-splicing}
-sce_as <- readSplicepy(file.path(data_dir, "splicepy",
+sce_as <- readSplicepy(file.path(data_dir, "splicing",
                                  paste0(sample_id, ".rawbc.h5ad")),
                        spe = spe)
 sce_as
@@ -411,10 +481,10 @@ exon, so `incl_both` lets us count those reads once.
 How much information is there in a single spot?
 
 ```{r per-spot-coverage, fig.width = 5, fig.height = 3.5}
-reads_per_exon_spot <- with(as.list(assays(sce_as)),
-                            incl_acceptor + incl_donor - incl_both + excl)
+reads_per_exon_spot <- assay(sce_as, "incl_acceptor") + assay(sce_as, "incl_donor") -
+    assay(sce_as, "incl_both") + assay(sce_as, "excl")
 nz <- reads_per_exon_spot[reads_per_exon_spot > 0]
-tibble(Reads = pmin(as.numeric(nz), 10)) |>
+tibble(Reads = pmin(as.numeric(nz), 10)) %>%
     ggplot(aes(x = factor(Reads))) +
     geom_bar(fill = "grey40") +
     labs(x = "Reads per exon in a spot (10 = 10 or more)",
@@ -424,7 +494,7 @@ tibble(Reads = pmin(as.numeric(nz), 10)) |>
 Almost every exon has zero or one read in a spot: a PSI of 0 or 1 that says
 little. We therefore pool the reads of all the spots in a layer.
 
-# PSI per layer
+## PSI per layer
 
 `pseudobulkPSI()` adds up the reads of each layer, computes the PSI and a
 coverage class (`?coverageScore`) and drops exons with fewer than 10 reads.
@@ -434,23 +504,54 @@ psi_layer <- pseudobulkPSI(sce_as, group = "Layer")
 psi_layer
 ```
 
-```{r events-per-layer, fig.width = 5, fig.height = 3.5}
-psi_layer |>
-    ggplot(aes(x = group, fill = group)) +
-    geom_bar(show.legend = FALSE) +
-    scale_fill_manual(values = layer_cols) +
+```{r classes, fig.width = 6, fig.height = 3.5}
+psi_layer %>%
+    ggplot(aes(x = group, fill = Class)) +
+    geom_bar() +
+    scale_fill_manual(values = c(AS = "#CC79A7", Cons = "grey40", Cryp = "grey75")) +
     labs(x = NULL, y = "Exons quantified") +
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
 Most exons are always included (`Cons`, PSI > 0.9) or almost never
-(`Cryp`, PSI < 0.1). The interesting ones are alternative in at least some
-layers.
+(`Cryp`, PSI < 0.1). The interesting ones are alternative (`AS`) in at least
+some layers.
 
-```{r classes}
-psi_layer |> dplyr::count(group, Class) |>
-    tidyr::pivot_wider(names_from = Class, values_from = n)
+## The exons in VastDB
+
+[VastDB](https://vastdb.crg.eu) collects the alternative splicing events of
+several species, with their PSI across many tissues and developmental stages,
+their conservation and their predicted impact on the protein. Each event has
+an identifier such as `MmuEX0021891` (*Mmu*: mouse, *EX*: exon) and a page
+with all that information, for example
+<https://vastdb.crg.eu/event/MmuEX0021891@mm10>.
+
+The workshop data links our exons to their VastDB events by their coordinates
+(see `?matchVastDB`).
+
+```{r vastdb}
+vastdb <- read.delim(file.path(data_dir, "annotation", "exons_vastdb.tsv.gz"))
+head(vastdb)
+vastdb_url <- function(id) paste0("https://vastdb.crg.eu/event/", id, "@mm10")
 ```
+
+Let us look at `MmuEX0021891` in our section: its PSI in each layer and in the
+spots that have reads on it.
+
+```{r vastdb-example, fig.width = 10, fig.height = 4.5}
+example <- filter(vastdb, EVENT == "MmuEX0021891")
+example
+if (nrow(example) && example$event[1] %in% psi_layer$event) {
+    plotEvent(psi_layer, sce_as, example$event[1], colors = layer_cols,
+              title = paste(example$EVENT[1], "-", example$event[1]))
+} else {
+    message("MmuEX0021891 has too few reads in this section.")
+}
+```
+
+Open [its VastDB page](https://vastdb.crg.eu/event/MmuEX0021891@mm10) and
+compare: in which tissues is it included, and does that agree with the layers
+where we see it included?
 
 # Layer-specific exons
 
@@ -465,12 +566,19 @@ specific <- getGroupSpecificEvents(
     psi_layer, group_col = "group", sample_col = "group", event_col = "event",
     min_replicates = 1, min_replicates_other = 3,
     min_dPSI = 0.25, min_range = 0.15, verbose = FALSE)
-specific |> arrange(dplyr::desc(RangeGap))
+
+specific <- specific %>%
+    left_join(vastdb, by = "event") %>%
+    mutate(VastDB = ifelse(is.na(EVENT), NA, vastdb_url(EVENT)))
+specific %>%
+    arrange(dplyr::desc(RangeGap)) %>%
+    select(event, EnrichedGrp, Mean.PSI, Mean.PSI_Other, dPSI, TotReads, EVENT)
 ```
 
 ```{r specific-counts, fig.width = 5, fig.height = 3.5}
-specific |>
-    mutate(Direction = ifelse(dPSI > 0, "More included", "More skipped")) |>
+specific %>%
+    distinct(event, EnrichedGrp, dPSI) %>%
+    mutate(Direction = ifelse(dPSI > 0, "More included", "More skipped")) %>%
     ggplot(aes(x = EnrichedGrp, fill = Direction)) +
     geom_bar() +
     scale_fill_manual(values = c("firebrick", "royalblue")) +
@@ -497,80 +605,46 @@ n_random <- vapply(1:5, function(i) {
         min_dPSI = 0.25, min_range = 0.15, verbose = FALSE))
 }, integer(1))
 
-c(observed = nrow(specific), shuffled_mean = mean(n_random),
-  shuffled_max = max(n_random))
+c(observed = n_distinct(specific$event, specific$EnrichedGrp),
+  shuffled_mean = mean(n_random), shuffled_max = max(n_random))
 ```
 
 Shuffling breaks both the biology and the spatial structure, so it is a
 lenient null; but if the observed number is far above it, most of the
 layer-specific exons reflect the tissue and not sampling noise.
 
-## A closer look at one exon
+## A closer look
 
-We plot the PSI of a specific exon in each layer, with its reads, and the reads
-of every spot on the tissue.
-
-```{r example-event}
-## Pick the most layer-specific exon with good coverage; or set one by name,
-## e.g. event <- "Grin1:chr2:25294438-25294548"
-well_covered <- filter(specific, TotReads >= 50, TotReads_Other >= 100)
-if (!nrow(well_covered)) well_covered <- specific
-event <- well_covered |>
-    arrange(dplyr::desc(RangeGap)) |>
-    pull(event) |>
-    head(1)
-event
-```
-
-```{r example-plot, fig.width = 10, fig.height = 4}
-ev <- filter(psi_layer, event == !!event)
-scale_reads <- max(ev$TOTREADS)
-
-p_psi <- ggplot(ev, aes(x = group, y = PSI)) +
-    geom_col(aes(y = TOTREADS / scale_reads), fill = "grey80") +
-    geom_line(aes(group = 1)) +
-    geom_point(aes(color = group), size = 3.5, show.legend = FALSE) +
-    scale_color_manual(values = layer_cols) +
-    scale_y_continuous(limits = c(0, 1),
-                       sec.axis = sec_axis(~ . * scale_reads, name = "Reads")) +
-    labs(x = NULL, title = event) +
-    theme(axis.text.x = element_text(angle = 30, hjust = 1))
-
-per_spot <- perSpotPSI(sce_as, event) |>
-    left_join(as.data.frame(colData(sce_as)), by = c("spot" = "barcode"))
-p_map <- plotSpots(filter(per_spot, TOTREADS > 0), "PSI", size = 1.5,
-                   title = "PSI in spots with reads") +
-    scale_color_viridis_c(limits = c(0, 1))
-
-p_psi + p_map
+```{r top-event, fig.width = 10, fig.height = 4.5}
+top <- specific %>%
+    filter(TotReads >= 50, TotReads_Other >= 100) %>%
+    arrange(dplyr::desc(RangeGap)) %>%
+    slice_head(n = 1)
+if (!nrow(top)) top <- slice_max(specific, RangeGap, n = 1, with_ties = FALSE)
+top$VastDB
+plotEvent(psi_layer, sce_as, top$event, colors = layer_cols)
 ```
 
 > **Exercise 3.** Look at the exons of *Grin1*, *Tsen2* or *Cd47* in
 > `specific` (hint: `filter(specific, grepl("^Grin1:", event))`). In which
-> layer are they different, and are they more included or more skipped
-> there?
+> layer are they different, are they more included or skipped there, and what
+> does VastDB say about them?
 
 # Further exploration
 
 These analyses go beyond the 90 minutes; the code is ready to run.
 
-## Annotation with VastDB
+## Exon length
 
-`matchVastDB()` links the exons to their VastDB events, which bring the exon
-length and its event type. Exons whose length is a multiple of 3 keep the
-reading frame; short (3-27 nt) neural microexons are often regulated by
-SRRM3/SRRM4.
+Exons whose length is a multiple of 3 keep the reading frame. Short
+(3-27 nt) neural microexons are often regulated by SRRM3/SRRM4.
 
-```{r vastdb, eval = FALSE}
-## Download from https://vastdb.crg.eu (Mouse, mm10: REFERENCE-ALL_ANNOT-Mm2*.tab)
-annot <- matchVastDB(rowData(sce_as), "REFERENCE-ALL_ANNOT-Mm2159.tab")
-
-specific |>
-    left_join(annot, by = "event") |>
-    filter(!is.na(LE_o)) |>
+```{r exon-length, eval = FALSE}
+specific %>%
+    filter(!is.na(LE_o)) %>%
     mutate(Size = cut(LE_o, c(2, 27, 50, 100, Inf),
                       labels = c("3-27", "28-50", "51-100", ">100")),
-           Direction = ifelse(dPSI > 0, "Included", "Skipped")) |>
+           Direction = ifelse(dPSI > 0, "Included", "Skipped")) %>%
     ggplot(aes(x = Size, y = dPSI, color = Direction)) +
     geom_jitter(height = 0, width = 0.2) +
     facet_wrap(~EnrichedGrp, ncol = 1) +

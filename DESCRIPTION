@@ -8,8 +8,9 @@ Description: A Bioconductor workshop on alternative splicing in spatial
     transcriptomics. It starts from Visium libraries sequenced with Oxford
     Nanopore long reads and processed with the LiteraC pipeline: it reviews
     the pipeline's quality control, builds a SpatialExperiment from its gene
-    counts, finds tissue layers, and measures exon inclusion per layer from
-    the per-spot splicing counts, to find exons whose inclusion sets one layer
+    counts, contrasts a non-spatial clustering with BANKSY spatial domains and
+    the published layers, and measures exon inclusion per layer from the
+    per-spot splicing counts, to find exons whose inclusion sets one layer
     apart.
 License: MIT + file LICENSE
 Encoding: UTF-8
@@ -19,12 +20,10 @@ Imports:
     BiocFileCache,
     data.table,
     dplyr (>= 1.1.0),
-    DropletUtils,
     ggplot2,
     Matrix,
     methods,
     rlang,
-    S4Vectors,
     SingleCellExperiment,
     SpatialExperiment,
     stats,
@@ -37,12 +36,16 @@ Imports:
 Suggests:
     Banksy,
     BiocStyle,
+    bluster,
     knitr,
     patchwork,
     rmarkdown,
     scater,
+    scran,
     scrapper,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    uwot,
+    withr
 VignetteBuilder: knitr
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.1

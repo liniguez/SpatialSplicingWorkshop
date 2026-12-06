@@ -2,30 +2,30 @@
 .contrastOneVsOther <- function(tab, g, min_replicates, min_replicates_other,
                                 min_range, min_dPSI) {
     side_min <- c(Group = min_replicates, Other = min_replicates_other)
-    res <- tab |>
-        dplyr::mutate(.side = ifelse(.data$.group == g, "Group", "Other")) |>
-        dplyr::group_by(.data$.event, .data$.side) |>
+    res <- tab %>%
+        dplyr::mutate(.side = ifelse(.data$.group == g, "Group", "Other")) %>%
+        dplyr::group_by(.data$.event, .data$.side) %>%
         dplyr::summarise(
             N.Reps = dplyr::n_distinct(.data$.rep),
             Mean.PSI = mean(.data$PSI),
             TotReads = sum(.data$TOTREADS),
             MinPSI = min(.data$PSI),
             MaxPSI = max(.data$PSI),
-            .groups = "drop") |>
-        dplyr::filter(.data$N.Reps >= side_min[.data$.side]) |>
-        dplyr::group_by(.data$.event) |>
-        dplyr::filter(dplyr::n() == 2L) |>
+            .groups = "drop") %>%
+        dplyr::filter(.data$N.Reps >= side_min[.data$.side]) %>%
+        dplyr::group_by(.data$.event) %>%
+        dplyr::filter(dplyr::n() == 2L) %>%
         ## Gap between the PSI ranges of the two sides: 0 if they overlap.
-        dplyr::mutate(RangeGap = pmax(0, max(.data$MinPSI) - min(.data$MaxPSI))) |>
-        dplyr::ungroup() |>
+        dplyr::mutate(RangeGap = pmax(0, max(.data$MinPSI) - min(.data$MaxPSI))) %>%
+        dplyr::ungroup() %>%
         dplyr::filter(.data$RangeGap >= min_range)
     if (!nrow(res)) return(NULL)
-    res |>
-        dplyr::select(-"MinPSI", -"MaxPSI") |>
+    res %>%
+        dplyr::select(-"MinPSI", -"MaxPSI") %>%
         tidyr::pivot_wider(id_cols = c(".event", "RangeGap"),
                            names_from = ".side",
                            values_from = c("TotReads", "Mean.PSI", "N.Reps"),
-                           names_glue = "{.value}_{.side}") |>
+                           names_glue = "{.value}_{.side}") %>%
         dplyr::transmute(
             .data$.event,
             EnrichedGrp = g,
@@ -36,7 +36,7 @@
             TotReads = .data$TotReads_Group,
             TotReads_Other = .data$TotReads_Other,
             N.Reps = .data$N.Reps_Group,
-            N.Reps_Other = .data$N.Reps_Other) |>
+            N.Reps_Other = .data$N.Reps_Other) %>%
         dplyr::filter(abs(.data$dPSI) >= min_dPSI)
 }
 
@@ -100,10 +100,10 @@ getGroupSpecificEvents <- function(psiTable, group_col, sample_col = group_col,
         .group = as.character(grp),
         .rep = psiTable[[sample_col]],
         PSI = psiTable$PSI,
-        TOTREADS = psiTable$TOTREADS) |>
-        dplyr::filter(!is.na(.data$PSI)) |>
-        dplyr::group_by(.data$.event) |>
-        dplyr::filter(dplyr::n_distinct(.data$.group) >= min_groups) |>
+        TOTREADS = psiTable$TOTREADS) %>%
+        dplyr::filter(!is.na(.data$PSI)) %>%
+        dplyr::group_by(.data$.event) %>%
+        dplyr::filter(dplyr::n_distinct(.data$.group) >= min_groups) %>%
         dplyr::ungroup()
 
     start <- Sys.time()

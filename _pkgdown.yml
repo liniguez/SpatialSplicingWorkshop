@@ -16,11 +16,18 @@ navbar:
       href: articles/SpatialSplicingWorkshop.html
 
 reference:
-  - title: Reading LiteraC output
+  - title: Workshop data
     contents:
       - getWorkshopData
-      - readLiteraCQC
-      - readLiteraCSpatial
+  - title: LiteraC quality control
+    contents:
+      - readReadFunnel
+      - readReadLengths
+      - readFeatureStats
+      - readIntronsPerRead
+      - readSaturation
+  - title: LiteraC splicing counts
+    contents:
       - readSplicepy
   - title: Splicing per group of spots
     contents:
@@ -32,4 +39,5 @@ reference:
   - title: Plotting
     contents:
       - plotSpots
+      - plotEvent
       - layerColors

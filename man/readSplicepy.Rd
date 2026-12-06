@@ -9,10 +9,9 @@ readSplicepy(h5ad, spe = NULL, drop_empty = TRUE)
 \arguments{
 \item{h5ad}{Path to the \code{.rawbc.h5ad} file.}
 
-\item{spe}{Optional \code{SpatialExperiment} (from \code{\link[=readLiteraCSpatial]{readLiteraCSpatial()}}): the
-splicing object is then reduced to its spots, in the same order, and
-takes its \code{colData}, so spot annotations such as layers can be used
-directly.}
+\item{spe}{Optional \code{SpatialExperiment} of the same section. The splicing
+object is then reduced to its spots, in the same order, and takes its
+\code{colData} (layers, clusters, coordinates...).}
 
 \item{drop_empty}{Drop exons without any read in the kept spots.}
 }
@@ -22,8 +21,8 @@ The \code{rowData} column names are upper case (\code{CHROM}, \code{STARTS}, \co
 \code{GENE_NAME}...).
 }
 \description{
-Reads \verb{results/splicepy/<id>.rawbc.h5ad}, which holds, for every exon of
-the annotation and every barcode, the reads that include it
-(\code{incl_acceptor}, \code{incl_donor}, \code{incl_both}) or skip it (\code{excl}). See
-\code{\link[=pseudobulkPSI]{pseudobulkPSI()}} for what each layer counts.
+Reads \verb{results/splicepy/<id>.rawbc.h5ad}, which holds, for every exon and
+every barcode, the reads that include the exon (\code{incl_acceptor},
+\code{incl_donor}, \code{incl_both}) or skip it (\code{excl}). See \code{\link[=pseudobulkPSI]{pseudobulkPSI()}} for
+what each layer counts.
 }

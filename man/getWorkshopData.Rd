@@ -18,10 +18,10 @@ getWorkshopData(
 The path of the data folder.
 }
 \description{
-Downloads (once; later calls use the cache) and unpacks the data used in
-the workshop: the LiteraC QC tables, the gene counts and the splicing counts
-of a mouse olfactory bulb Visium section sequenced with Oxford Nanopore, the
-Space Ranger spatial folder and a layer annotation of the spots.
+Downloads (once; later calls use the cache) and unpacks the data of the
+workshop: a mouse olfactory bulb Visium section sequenced with Oxford
+Nanopore and processed with LiteraC. See the README of the data folder, or
+\code{inst/scripts/make_data.R}, for its content.
 }
 \details{
 Set the environment variable \code{SPATIALSPLICING_DATA} to a folder that
