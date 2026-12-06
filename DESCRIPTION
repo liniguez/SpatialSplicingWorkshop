@@ -1,0 +1,55 @@
+Package: SpatialSplicingWorkshop
+Title: Alternative Splicing in Space with Long-Read Spatial Transcriptomics
+Version: 0.1.0
+Authors@R:
+    person("Luis P.", "Iñiguez", role = c("aut", "cre"),
+           email = "maintainer@example.org")
+Description: A Bioconductor workshop on alternative splicing in spatial
+    transcriptomics. It starts from Visium libraries sequenced with Oxford
+    Nanopore long reads and processed with the LiteraC pipeline: it reviews
+    the pipeline's quality control, builds a SpatialExperiment from its gene
+    counts, finds tissue layers, and measures exon inclusion per layer from
+    the per-spot splicing counts, to find exons whose inclusion sets one layer
+    apart.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends:
+    R (>= 4.5.0)
+Imports:
+    BiocFileCache,
+    data.table,
+    dplyr (>= 1.1.0),
+    DropletUtils,
+    ggplot2,
+    Matrix,
+    methods,
+    rlang,
+    S4Vectors,
+    SingleCellExperiment,
+    SpatialExperiment,
+    stats,
+    SummarizedExperiment,
+    tibble,
+    tidyr,
+    tools,
+    utils,
+    anndataR
+Suggests:
+    Banksy,
+    BiocStyle,
+    knitr,
+    patchwork,
+    rmarkdown,
+    scater,
+    scrapper,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.1
+Config/testthat/edition: 3
+URL: https://github.com/liniguez/SpatialSplicingWorkshop,
+    https://liniguez.github.io/SpatialSplicingWorkshop
+BugReports: https://github.com/liniguez/SpatialSplicingWorkshop/issues
+DockerImage: ghcr.io/liniguez/spatialsplicingworkshop:latest
+biocViews: Spatial, AlternativeSplicing, Transcriptomics, LongRead,
+    SingleCell, GeneExpression

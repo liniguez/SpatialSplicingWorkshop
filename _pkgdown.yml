@@ -1,0 +1,35 @@
+url: https://liniguez.github.io/SpatialSplicingWorkshop
+
+template:
+  bootstrap: 5
+
+home:
+  title: Alternative splicing in space with long-read spatial transcriptomics
+
+navbar:
+  structure:
+    left: [intro, reference, articles]
+    right: [search, github]
+  components:
+    intro:
+      text: Workshop
+      href: articles/SpatialSplicingWorkshop.html
+
+reference:
+  - title: Reading LiteraC output
+    contents:
+      - getWorkshopData
+      - readLiteraCQC
+      - readLiteraCSpatial
+      - readSplicepy
+  - title: Splicing per group of spots
+    contents:
+      - pseudobulkPSI
+      - perSpotPSI
+      - coverageScore
+      - getGroupSpecificEvents
+      - matchVastDB
+  - title: Plotting
+    contents:
+      - plotSpots
+      - layerColors
