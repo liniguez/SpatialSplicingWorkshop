@@ -13,8 +13,7 @@ getGroupSpecificEvents(
   min_replicates = 2,
   min_replicates_other = min_replicates,
   min_dPSI = 0.25,
-  min_range = 0.15,
-  verbose = TRUE
+  min_range = 0.15
 )
 }
 \arguments{
@@ -37,8 +36,6 @@ groups.}
 \item{min_dPSI}{Minimum absolute difference of mean PSI (0-1 scale).}
 
 \item{min_range}{Minimum gap between the PSI ranges (0-1 scale).}
-
-\item{verbose}{Print one line per contrast.}
 }
 \value{
 A tibble with one row per specific event and group: the event
@@ -61,7 +58,11 @@ between the two ranges is at least \code{min_range}.
 With pseudobulk data (one PSI per layer, see \code{\link[=pseudobulkPSI]{pseudobulkPSI()}}) each group
 has a single value, so set \code{sample_col} to the group column and
 \code{min_replicates = 1}. With replicates (several samples per group) give the
-sample column in \code{sample_col}.
+sample column in \code{sample_col}; each sample must belong to a single group.
+
+All the contrasts are computed in one pass: the rows are summarised once per
+event and group, and the values of "the other groups" come from the totals
+of the event minus those of the group.
 }
 \examples{
 psi <- data.frame(

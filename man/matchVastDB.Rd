@@ -2,25 +2,47 @@
 % Please edit documentation in R/vastdb.R
 \name{matchVastDB}
 \alias{matchVastDB}
-\title{Match splicepy exons to VastDB exon events}
+\title{Match exons to VastDB exon events by their coordinates}
 \usage{
-matchVastDB(exons, vastdb_file)
+matchVastDB(exons, vastdb)
 }
 \arguments{
-\item{exons}{The \code{rowData} of \code{\link[=readSplicepy]{readSplicepy()}} (with \code{CHROM}, \code{STARTS},
-\code{ENDS}), as a data frame.}
+\item{exons}{The \code{rowData} of \code{\link[=readSplicepy]{readSplicepy()}}, with \code{CHROM}, \code{STARTS} and
+\code{ENDS} (character or factor), and the exon identifiers as row names.}
 
-\item{vastdb_file}{VastDB \code{EVENT_INFO}/\code{REFERENCE-ALL_ANNOT} table of the
-same genome assembly (for mouse mm10, \code{REFERENCE-ALL_ANNOT-Mm2*.tab}).}
+\item{vastdb}{The VastDB event table of the same assembly (for mouse,
+\code{EVENT_INFO-mm10.tab.gz} from \url{https://vastdb.crg.eu/downloads/mm10/}),
+with columns \code{EVENT}, \code{COORD_o}, \code{LE_o} and \code{FULL_CO}: a path or URL, or
+the table already read.}
 }
 \value{
 \code{exons} as a tibble with an \code{event} column (its row names) and the
-VastDB columns \code{EVENT}, \code{COORD_o}, \code{LE_o}, \code{FULL_CO} and \code{COMPLEX} (\code{NA}
-without a match). An exon can match more than one VastDB event.
+VastDB columns \code{EVENT}, \code{COORD_o}, \code{LE_o} and \code{FULL_CO} (\code{NA} without a
+match). Columns of \code{exons} with those names are replaced. An exon can
+match more than one VastDB event, and then has one row per event.
 }
 \description{
-Links each exon of the splicepy output to the VastDB cassette exon event
-(\code{EX...}) with the same chromosome and coordinates, to bring in the VastDB
-identifier, the exon length (\code{LE_o}) and the event type (\code{COMPLEX}).
-Exons with alternative ends (\code{a+b} coordinates) match on any combination.
+Links each exon of the splicing counts (\code{rowData} of \code{\link[=readSplicepy]{readSplicepy()}}) to
+the VastDB cassette exon event (\code{MmuEX...}) with the same chromosome, start
+and end, to bring in the VastDB identifier and the exon length.
+}
+\details{
+\itemize{
+\item The chromosome of a VastDB event comes from \code{COORD_o}
+(\code{chrom:start-end}).
+\item Its start and end come from the middle exon of \code{FULL_CO}
+(\verb{upstream,START-END,downstream}).
+\item Exons with alternative splice sites have their ends joined with \code{+}, in
+VastDB (\code{FULL_CO}) as in LiteraC (\code{STARTS}, \code{ENDS}): any combination of a
+start and an end can match.
+}
+}
+\examples{
+vast <- data.frame(
+    GENE = "Grin1", EVENT = "MmuEX0000001",
+    COORD_o = "chr2:25294438-25294548", LE_o = 111,
+    FULL_CO = "chr2:25290100,25294438-25294548,25300000")
+exons <- data.frame(CHROM = "chr2", STARTS = "25294438", ENDS = "25294548",
+                    row.names = "Grin1:chr2:25294438-25294548")
+matchVastDB(exons, vast)
 }

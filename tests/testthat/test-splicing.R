@@ -53,8 +53,7 @@ test_that("getGroupSpecificEvents finds the layer-specific exon only", {
                 0.8, 0.1, 0.7, 0.75),    # ex3: down in MCL
         TOTREADS = 100)
     res <- getGroupSpecificEvents(psi, group_col = "layer", sample_col = "layer",
-                                  event_col = "event", min_replicates = 1,
-                                  verbose = FALSE)
+                                  event_col = "event", min_replicates = 1)
     expect_setequal(paste(res$event, res$EnrichedGrp), c("ex1 GCL", "ex3 MCL"))
     ex1 <- res[res$event == "ex1", ]
     expect_equal(ex1$dPSI, 0.9 - mean(c(0.2, 0.25, 0.3)))
@@ -67,7 +66,50 @@ test_that("getGroupSpecificEvents returns an empty table when nothing passes", {
     psi <- data.frame(event = rep("ex", 3), g = c("a", "b", "c"),
                       PSI = c(0.5, 0.5, 0.5), TOTREADS = 10)
     res <- getGroupSpecificEvents(psi, "g", event_col = "event",
-                                  min_replicates = 1, verbose = FALSE)
+                                  min_replicates = 1)
     expect_equal(nrow(res), 0)
     expect_true("event" %in% names(res))
+})
+
+test_that("getGroupSpecificEvents handles replicates and ties", {
+    ## Two samples per group; MCL ties with GL on its minimum.
+    psi <- data.frame(
+        event = "ex",
+        layer = rep(c("GCL", "MCL", "GL"), each = 2),
+        sample = c("g1", "g2", "m1", "m2", "l1", "l2"),
+        PSI = c(0.9, 0.95, 0.1, 0.2, 0.1, 0.15),
+        TOTREADS = 50)
+    res <- getGroupSpecificEvents(psi, group_col = "layer", sample_col = "sample",
+                                  event_col = "event", min_replicates = 2)
+    expect_equal(as.character(res$EnrichedGrp), "GCL")
+    expect_equal(res$Mean.PSI, 0.925)
+    expect_equal(res$Mean.PSI_Other, mean(c(0.1, 0.2, 0.1, 0.15)))
+    expect_equal(res$RangeGap, 0.9 - 0.2)
+    expect_equal(res$N.Reps, 2)
+    expect_equal(res$N.Reps_Other, 4)
+    expect_equal(res$TotReads_Other, 200)
+})
+
+test_that("matchVastDB matches exons by coordinates, with alternative ends", {
+    ## Columns as in EVENT_INFO-mm10.tab.gz
+    vast <- data.frame(
+        GENE = c("Grin1", "Gnas", "Foo"),
+        EVENT = c("MmuEX0000001", "MmuEX0000002", "MmuINT0000001"),
+        COORD_o = c("chr2:25294438-25294548", "chr2:174328023-174328131", "chr1:1-2"),
+        LE_o = c(111L, 24L, 1L),
+        FULL_CO = c("chr2:25290100,25294438-25294548,25300000",
+                    "chr2:174320000,174328023+174328108-174328131,174330000",
+                    "chr1:1,1-2,3"))
+    ## As rowData(sce_as): factors, an empty EVENT column, "+" ends
+    exons <- data.frame(
+        CHROM = factor(c("chr2", "chr2", "chr3")),
+        STARTS = factor(c("25294438", "174328100+174328108", "100000000")),
+        ENDS = factor(c("25294548", "174328131", "100000100")),
+        EVENT = factor(NA),
+        row.names = c("Grin1:a", "Gnas:b", "X:c"))
+    res <- matchVastDB(exons, vast)
+    expect_equal(res$event, c("Grin1:a", "Gnas:b", "X:c"))
+    expect_equal(res$EVENT, c("MmuEX0000001", "MmuEX0000002", NA))
+    expect_equal(res$LE_o, c(111L, 24L, NA))
+    expect_equal(sum(colnames(res) == "EVENT"), 1L)
 })

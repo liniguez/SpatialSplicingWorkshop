@@ -1,45 +1,3 @@
-## One group against all the others, for every event.
-.contrastOneVsOther <- function(tab, g, min_replicates, min_replicates_other,
-                                min_range, min_dPSI) {
-    side_min <- c(Group = min_replicates, Other = min_replicates_other)
-    res <- tab %>%
-        dplyr::mutate(.side = ifelse(.data$.group == g, "Group", "Other")) %>%
-        dplyr::group_by(.data$.event, .data$.side) %>%
-        dplyr::summarise(
-            N.Reps = dplyr::n_distinct(.data$.rep),
-            Mean.PSI = mean(.data$PSI),
-            TotReads = sum(.data$TOTREADS),
-            MinPSI = min(.data$PSI),
-            MaxPSI = max(.data$PSI),
-            .groups = "drop") %>%
-        dplyr::filter(.data$N.Reps >= side_min[.data$.side]) %>%
-        dplyr::group_by(.data$.event) %>%
-        dplyr::filter(dplyr::n() == 2L) %>%
-        ## Gap between the PSI ranges of the two sides: 0 if they overlap.
-        dplyr::mutate(RangeGap = pmax(0, max(.data$MinPSI) - min(.data$MaxPSI))) %>%
-        dplyr::ungroup() %>%
-        dplyr::filter(.data$RangeGap >= min_range)
-    if (!nrow(res)) return(NULL)
-    res %>%
-        dplyr::select(-"MinPSI", -"MaxPSI") %>%
-        tidyr::pivot_wider(id_cols = c(".event", "RangeGap"),
-                           names_from = ".side",
-                           values_from = c("TotReads", "Mean.PSI", "N.Reps"),
-                           names_glue = "{.value}_{.side}") %>%
-        dplyr::transmute(
-            .data$.event,
-            EnrichedGrp = g,
-            Mean.PSI = .data$Mean.PSI_Group,
-            Mean.PSI_Other = .data$Mean.PSI_Other,
-            dPSI = .data$Mean.PSI_Group - .data$Mean.PSI_Other,
-            RangeGap = .data$RangeGap,
-            TotReads = .data$TotReads_Group,
-            TotReads_Other = .data$TotReads_Other,
-            N.Reps = .data$N.Reps_Group,
-            N.Reps_Other = .data$N.Reps_Other) %>%
-        dplyr::filter(abs(.data$dPSI) >= min_dPSI)
-}
-
 #' Find events whose PSI sets one group apart from all the others
 #'
 #' Compares every group (for example a tissue layer) with all the other groups
@@ -52,7 +10,11 @@
 #' With pseudobulk data (one PSI per layer, see [pseudobulkPSI()]) each group
 #' has a single value, so set `sample_col` to the group column and
 #' `min_replicates = 1`. With replicates (several samples per group) give the
-#' sample column in `sample_col`.
+#' sample column in `sample_col`; each sample must belong to a single group.
+#'
+#' All the contrasts are computed in one pass: the rows are summarised once per
+#' event and group, and the values of "the other groups" come from the totals
+#' of the event minus those of the group.
 #'
 #' @param psiTable A data frame with one row per event and sample, with
 #'   columns `PSI` and `TOTREADS` and the columns named below.
@@ -65,7 +27,6 @@
 #'   groups.
 #' @param min_dPSI Minimum absolute difference of mean PSI (0-1 scale).
 #' @param min_range Minimum gap between the PSI ranges (0-1 scale).
-#' @param verbose Print one line per contrast.
 #'
 #' @return A tibble with one row per specific event and group: the event
 #'   identifier (named as `event_col`), `EnrichedGrp`, `Mean.PSI` of the group
@@ -85,8 +46,7 @@ getGroupSpecificEvents <- function(psiTable, group_col, sample_col = group_col,
                                    event_col = "event", min_groups = 2,
                                    min_replicates = 2,
                                    min_replicates_other = min_replicates,
-                                   min_dPSI = 0.25, min_range = 0.15,
-                                   verbose = TRUE) {
+                                   min_dPSI = 0.25, min_range = 0.15) {
     needed <- c(group_col, sample_col, event_col, "PSI", "TOTREADS")
     missing <- setdiff(needed, colnames(psiTable))
     if (length(missing)) {
@@ -95,37 +55,67 @@ getGroupSpecificEvents <- function(psiTable, group_col, sample_col = group_col,
     grp <- psiTable[[group_col]]
     groups <- if (is.factor(grp)) levels(droplevels(grp)) else sort(unique(as.character(grp)))
 
-    tab <- tibble::tibble(
-        .event = psiTable[[event_col]],
-        .group = as.character(grp),
-        .rep = psiTable[[sample_col]],
-        PSI = psiTable$PSI,
-        TOTREADS = psiTable$TOTREADS) %>%
-        dplyr::filter(!is.na(.data$PSI)) %>%
-        dplyr::group_by(.data$.event) %>%
-        dplyr::filter(dplyr::n_distinct(.data$.group) >= min_groups) %>%
-        dplyr::ungroup()
+    rows <- data.table::data.table(
+        event = psiTable[[event_col]], group = as.character(grp),
+        rep = psiTable[[sample_col]], PSI = psiTable$PSI,
+        TOTREADS = psiTable$TOTREADS)
+    rows <- rows[!is.na(rows$PSI)]
+    by <- c("event", "group")
 
-    start <- Sys.time()
-    res <- lapply(seq_along(groups), function(i) {
-        g <- groups[i]
-        if (verbose) {
-            message(sprintf("contrast %d/%d: %s vs other [%.1f s]", i,
-                            length(groups), g,
-                            as.numeric(difftime(Sys.time(), start, units = "secs"))))
-        }
-        .contrastOneVsOther(tab, g, min_replicates, min_replicates_other,
-                            min_range, min_dPSI)
-    })
-    res <- dplyr::bind_rows(res)
-    if (!nrow(res)) {
-        res <- tibble::tibble(
-            .event = psiTable[[event_col]][0], EnrichedGrp = character(),
-            Mean.PSI = numeric(), Mean.PSI_Other = numeric(), dPSI = numeric(),
-            RangeGap = numeric(), TotReads = numeric(), TotReads_Other = numeric(),
-            N.Reps = integer(), N.Reps_Other = integer())
-    }
-    res$EnrichedGrp <- factor(res$EnrichedGrp, levels = groups)
-    names(res)[names(res) == ".event"] <- event_col
-    res
+    ## 1. One row per event and group (data.table's fast built-in sums,
+    ##    minima and maxima).
+    by_group <- rows[, list(n = .N, sumPSI = sum(PSI), TotReads = sum(TOTREADS),
+                            MinPSI = min(PSI), MaxPSI = max(PSI)), by = by]
+    n_reps <- unique(rows, by = c(by, "rep"))[, list(N.Reps = .N), by = by]
+    by_group <- n_reps[by_group, on = by]
+
+    ## 2. Per event: totals, and the two lowest minima and two highest maxima,
+    ##    to get the PSI range of "the other groups" without the group itself.
+    data.table::setorderv(by_group, c("event", "MinPSI"))
+    lows <- by_group[, list(min1 = MinPSI[1L], min2 = MinPSI[2L]), by = "event"]
+    data.table::setorderv(by_group, c("event", "MaxPSI"), order = c(1L, -1L))
+    totals <- by_group[, list(max1 = MaxPSI[1L], max2 = MaxPSI[2L],
+                              nGroups = .N, N.Reps_all = sum(N.Reps),
+                              n_all = sum(n), sumPSI_all = sum(sumPSI),
+                              TotReads_all = sum(TotReads)), by = "event"]
+    totals <- totals[totals$nGroups >= min_groups]
+    res <- lows[totals, on = "event"][by_group, on = "event", nomatch = NULL]
+
+    ## 3. Each group against the rest.
+    res[, `:=`(
+        N.Reps_Other = N.Reps_all - N.Reps,
+        Mean.PSI = sumPSI / n,
+        Mean.PSI_Other = (sumPSI_all - sumPSI) / (n_all - n),
+        TotReads_Other = TotReads_all - TotReads,
+        MinOther = ifelse(MinPSI == min1, min2, min1),
+        MaxOther = ifelse(MaxPSI == max1, max2, max1))]
+    res[, `:=`(dPSI = Mean.PSI - Mean.PSI_Other,
+               RangeGap = pmax(0, pmax(MinPSI, MinOther) - pmin(MaxPSI, MaxOther)))]
+    ## A value exactly on a threshold passes, whatever the rounding.
+    tol <- sqrt(.Machine$double.eps)
+    res <- res[res$N.Reps >= min_replicates &
+                   res$N.Reps_Other >= max(1, min_replicates_other) &
+                   !is.na(res$RangeGap) & res$RangeGap >= min_range - tol &
+                   abs(res$dPSI) >= min_dPSI - tol]
+
+    out <- tibble::tibble(
+        event = res$event,
+        EnrichedGrp = factor(res$group, levels = groups),
+        Mean.PSI = res$Mean.PSI, Mean.PSI_Other = res$Mean.PSI_Other,
+        dPSI = res$dPSI, RangeGap = res$RangeGap,
+        TotReads = res$TotReads, TotReads_Other = res$TotReads_Other,
+        N.Reps = res$N.Reps, N.Reps_Other = res$N.Reps_Other)
+    out <- out[order(out$EnrichedGrp, out[[1]]), ]
+    names(out)[1] <- event_col
+    out
 }
+
+## data.table syntax (`:=`, .N) inside the package without importing it whole.
+.datatable.aware <- TRUE
+
+## Columns used inside data.table expressions.
+utils::globalVariables(c(
+    ".N", ":=", "N.Reps", "n", "sumPSI", "TotReads", "MinPSI", "MaxPSI",
+    "PSI", "TOTREADS", "N.Reps_all", "n_all", "sumPSI_all", "TotReads_all",
+    "min1", "min2", "max1", "max2", "Mean.PSI", "Mean.PSI_Other", "MinOther",
+    "MaxOther", "rep", "nGroups"))

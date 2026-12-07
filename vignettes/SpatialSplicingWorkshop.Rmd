@@ -526,12 +526,56 @@ an identifier such as `MmuEX0021891` (*Mmu*: mouse, *EX*: exon) and a page
 with all that information, for example
 <https://vastdb.crg.eu/event/MmuEX0021891@mm10>.
 
-The workshop data links our exons to their VastDB events by their coordinates
-(see `?matchVastDB`).
+### Matching our exons to VastDB by their coordinates
 
-```{r vastdb}
-vastdb <- read.delim(file.path(data_dir, "annotation", "exons_vastdb.tsv.gz"))
+The exons of LiteraC and the events of VastDB come from different annotations,
+so we match them by position: same chromosome, same start and same end.
+VastDB publishes its events in one table per assembly; for mouse,
+[`EVENT_INFO-mm10.tab.gz`](https://vastdb.crg.eu/downloads/mm10/EVENT_INFO-mm10.tab.gz).
+The workshop data holds its cassette exons (`EX` events) of the genes in our
+section.
+
+```{r vastdb-table}
+## The whole table: data.table::fread(
+##     "https://vastdb.crg.eu/downloads/mm10/EVENT_INFO-mm10.tab.gz",
+##     select = c("GENE", "EVENT", "COORD_o", "LE_o", "FULL_CO"))
+vastdb <- read.delim(file.path(data_dir, "annotation", "vastdb_mm10_exons.tab.gz"))
 head(vastdb)
+```
+
+* `COORD_o`: the coordinates of the exon, `chrom:start-end`.
+* `FULL_CO`: the upstream exon, the exon and the downstream exon, separated by
+  commas: `chrom:upstream,start-end,downstream`. When an exon has alternative
+  splice sites the ends are joined with `+`.
+* `LE_o`: the length of the exon.
+
+Our exons carry the same information in `rowData(sce_as)`: `CHROM`, `STARTS`
+and `ENDS`, also joined with `+` when there are several (see the first rows of
+*Sox17*). The row names are `gene:chrom:starts-ends`.
+
+```{r vastdb-coords}
+head(as.data.frame(rowData(sce_as))[, c("GENE_NAME", "CHROM", "STARTS", "ENDS", "EXONTYPE")])
+```
+
+`matchVastDB()` splits the `+` ends on both sides, takes the chromosome from
+`COORD_o` and the start and end from the middle exon of `FULL_CO`, and joins
+the two tables on chromosome, start and end.
+
+```{r vastdb-match}
+exon_ann <- matchVastDB(rowData(sce_as), vastdb)
+exon_ann %>%
+    filter(!is.na(EVENT)) %>%
+    select(event, GENE_NAME, CHROM, STARTS, ENDS, EVENT, COORD_o, LE_o) %>%
+    head()
+
+## How many of our exons have a VastDB event?
+exon_ann %>%
+    summarise(exons = n_distinct(event),
+              with_vastdb = n_distinct(event[!is.na(EVENT)]))
+
+vastdb_hits <- exon_ann %>%
+    filter(!is.na(EVENT)) %>%
+    distinct(event, EVENT, LE_o)
 vastdb_url <- function(id) paste0("https://vastdb.crg.eu/event/", id, "@mm10")
 ```
 
@@ -539,7 +583,7 @@ Let us look at `MmuEX0021891` in our section: its PSI in each layer and in the
 spots that have reads on it.
 
 ```{r vastdb-example, fig.width = 10, fig.height = 4.5}
-example <- filter(vastdb, EVENT == "MmuEX0021891")
+example <- filter(vastdb_hits, EVENT == "MmuEX0021891")
 example
 if (nrow(example) && example$event[1] %in% psi_layer$event) {
     plotEvent(psi_layer, sce_as, example$event[1], colors = layer_cols,
@@ -565,10 +609,10 @@ quantified in at least three other layers.
 specific <- getGroupSpecificEvents(
     psi_layer, group_col = "group", sample_col = "group", event_col = "event",
     min_replicates = 1, min_replicates_other = 3,
-    min_dPSI = 0.25, min_range = 0.15, verbose = FALSE)
+    min_dPSI = 0.25, min_range = 0.15)
 
 specific <- specific %>%
-    left_join(vastdb, by = "event") %>%
+    left_join(vastdb_hits, by = "event") %>%
     mutate(VastDB = ifelse(is.na(EVENT), NA, vastdb_url(EVENT)))
 specific %>%
     arrange(dplyr::desc(RangeGap)) %>%
@@ -602,7 +646,7 @@ n_random <- vapply(1:5, function(i) {
     nrow(getGroupSpecificEvents(
         psi_random, group_col = "group", sample_col = "group",
         event_col = "event", min_replicates = 1, min_replicates_other = 3,
-        min_dPSI = 0.25, min_range = 0.15, verbose = FALSE))
+        min_dPSI = 0.25, min_range = 0.15))
 }, integer(1))
 
 c(observed = n_distinct(specific$event, specific$EnrichedGrp),

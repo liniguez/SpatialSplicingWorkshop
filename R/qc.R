@@ -81,7 +81,7 @@ readIntronsPerRead <- function(path) {
 #'   `Saturation` (1 - molecules / reads).
 #' @export
 readSaturation <- function(path) {
-    x <- data.table::fread(path)
+    x <- utils::read.delim(path)
     tibble::tibble(Barcode = x$Barcode,
                    Reads = x$Count_File1,
                    Molecules = x$Count_File2,

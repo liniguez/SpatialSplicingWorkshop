@@ -3,8 +3,7 @@
 ## Run once by the workshop authors; upload the archive to Zenodo and set its
 ## address in R/io.R (.DATA_URL).
 ##
-## Needs: data.table, Matrix, jsonlite, png, pdftools, anndataR and this
-## package (for matchVastDB()).
+## Needs: data.table, Matrix, jsonlite, pdftools and anndataR.
 
 ## ---- Inputs -----------------------------------------------------------------
 literac_dir <- "path/to/literac_run"           # LiteraC output (results/, QC/)
@@ -13,7 +12,7 @@ positions   <- "path/to/tissue_positions_list.csv"  # barcode positions of the s
 scalefactors <- "path/to/scalefactors_json.json"    # image scale factors
 image       <- "path/to/tissue_lowres_image.png"    # low-resolution tissue image
 layers_file <- "path/to/barcode_layer.tsv"     # authors' annotation: barcode, layer
-vastdb_file <- "path/to/REFERENCE-ALL_ANNOT-Mm2159.tab"  # VastDB, mouse mm10
+vastdb_file <- "https://vastdb.crg.eu/downloads/mm10/EVENT_INFO-mm10.tab.gz"  # VastDB, mouse mm10
 min_exon_reads <- 10   # keep exons with at least this many reads in the section
 
 out_dir <- "SpatialSplicingWorkshop_data"
@@ -81,11 +80,17 @@ layers <- data.frame(barcode = strip(layers[[1]]), layer = layers[[2]])
 write.table(layers, out("annotation", "layers.tsv"), sep = "\t", quote = FALSE,
             row.names = FALSE)
 
+## VastDB cassette exons of the genes in the section; the vignette matches
+## them to the exons by coordinates.
 rd <- as.data.frame(SummarizedExperiment::rowData(sce))
 colnames(rd) <- toupper(colnames(rd))
-vast <- SpatialSplicingWorkshop::matchVastDB(rd, vastdb_file)
-vast <- unique(vast[!is.na(vast$EVENT), c("event", "EVENT", "COORD_o", "LE_o", "COMPLEX")])
-data.table::fwrite(vast, out("annotation", "exons_vastdb.tsv.gz"), sep = "\t")
+vast <- data.table::fread(vastdb_file,
+                          select = c("GENE", "EVENT", "COORD_o", "LE_o", "FULL_CO"))
+vast <- vast[grepl("EX", vast$EVENT) & vast$GENE %in% rd$GENE_NAME, ]
+data.table::fwrite(vast, out("annotation", "vastdb_mm10_exons.tab"), sep = "\t")
+writeLines(readLines(out("annotation", "vastdb_mm10_exons.tab")),
+           gzfile(out("annotation", "vastdb_mm10_exons.tab.gz")))
+unlink(out("annotation", "vastdb_mm10_exons.tab"))
 
 ## ---- 5. QC: small tables and LiteraC's own coverage plot ------------------------
 file.copy(qc("summaries", paste0(sample_id, ".number_summary.txt")), out("QC"))
