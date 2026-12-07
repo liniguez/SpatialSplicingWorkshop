@@ -356,11 +356,13 @@ plotSpots(spot_df, "in_tissue", title = "Under the tissue") +
 ```
 
 Spots outside the tissue should have few reads; if they do not, the library
-has ambient RNA or barcode mix-ups. We keep the spots under the tissue,
-normalise, and reduce the dimensions.
+has ambient RNA or barcode mix-ups. We keep the spots under the tissue that
+have reads, normalise, and reduce the dimensions.
 
 ```{r in-tissue}
-spe <- spe[, spe$in_tissue]
+## Spots under the tissue with no reads cannot be normalised (size factor 0).
+table(in_tissue = spe$in_tissue, with_reads = spe$sum > 0)
+spe <- spe[, spe$in_tissue & spe$sum > 0]
 spe <- scrapper::normalizeRnaCounts.se(spe)
 spe <- scrapper::chooseRnaHvgs.se(spe)
 spe <- scrapper::runPca.se(spe, features = rowData(spe)$hvg, number = 50)
