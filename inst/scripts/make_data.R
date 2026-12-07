@@ -80,6 +80,11 @@ writeLines(pos$barcode, gzfile(out("counts", paste0(sample_id, ".genes.barcodes.
 
 ## ---- 3. Splicing counts: spots under the tissue, exons with enough reads ---------
 sce <- anndataR::read_h5ad(h5ad, as = "SingleCellExperiment")
+## The exon annotation has a "strand" column, a reserved name in rowRanges:
+## the object becomes invalid when subset. Upper case avoids it (STRAND).
+rd <- SummarizedExperiment::rowData(sce)
+colnames(rd) <- toupper(colnames(rd))
+SummarizedExperiment::rowData(sce) <- rd
 colnames(sce) <- strip(colnames(sce))
 sce <- sce[, colnames(sce) %in% pos$barcode[pos$in_tissue == 1]]
 a <- function(n) SummarizedExperiment::assay(sce, n)
