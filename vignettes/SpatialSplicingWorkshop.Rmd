@@ -261,6 +261,14 @@ more full-length the molecules, and the more exons each read reports on.
 knitr::include_graphics(qc_file("TranscriptCoverage.png"))
 ```
 
+The curve is an average over the housekeeping transcripts, whose lengths are
+shown below (with their quartiles). Long transcripts are harder to cover from
+end to end, so read the coverage with their lengths in mind.
+
+```{r qc-tx-lengths, echo = FALSE, out.width = "70%"}
+knitr::include_graphics(qc_file("RefTranscriptLengt.png"))
+```
+
 ### Is the library saturated?
 
 Saturation compares, for each barcode, the reads before and after UMI
@@ -271,8 +279,9 @@ sequencing would mostly find the same molecules again.
 readSaturation(qc_file("satperBC.tab.gz")) %>%
     filter(Reads > 0) %>%
     ggplot(aes(x = Reads, y = Saturation)) +
-    geom_point(alpha = 0.2, size = 0.6) +
+    geom_point(aes(color = log10(Molecules)), alpha = 0.2, size = 0.6) +
     scale_x_log10() +
+    scale_color_viridis_c() +
     labs(x = "Reads per barcode", y = "Saturation")
 ```
 
@@ -408,7 +417,7 @@ library(Banksy)
 spe <- computeBanksy(spe, assay_name = "logcounts", k_geom = 10,
                      coord_names = c("array_row", "array_col"),
                      compute_agf = TRUE)
-spe <- runBanksyPCA(spe, npcs = 40, lambda = 0.1, use_agf = TRUE)
+spe <- runBanksyPCA(spe, npcs = 40, lambda = 0.1, use_agf = TRUE, lazy = FALSE)
 spe <- clusterBanksy(spe, dimred = "PCA_M1_lam0.1", resolution = 0.4,
                      k_neighbors = 25)
 spe$banksy <- spe$clust_PCA_M1_lam0.1_k25_res0.4
