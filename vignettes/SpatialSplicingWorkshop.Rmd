@@ -185,6 +185,7 @@ library(dplyr)
 library(patchwork)
 theme_set(theme_bw(base_size = 11))
 
+data_dir<-"/Users/danielamarin/Downloads/QC/summaries/MOB1_spatial.number_summary.txt"
 sample_id <- "MOB1_spatial"
 qc_file <- function(suffix) file.path(data_dir, "QC", paste0(sample_id, ".", suffix))
 ```
@@ -197,7 +198,7 @@ a wrong whitelist or adapter, few mapped reads a contaminated or degraded
 library, and a big loss at deduplication a library sequenced past saturation.
 
 ```{r qc-funnel, fig.width = 5, fig.height = 4}
-funnel <- readReadFunnel(qc_file("number_summary.txt"))
+funnel <- readReadFunnel("/Users/danielamarin/Downloads/QC/summaries/MOB1_spatial.number_summary.txt")
 funnel
 
 ggplot(funnel, aes(x = Step, y = Reads / 1e6)) +
@@ -214,13 +215,13 @@ junctions. The length of the aligned reads, and above all the number of
 introns they span, tell us how much splicing information the library holds.
 
 ```{r qc-lengths, fig.width = 9, fig.height = 3.5}
-p_len <- readReadLengths(qc_file("mapped_length.tab")) %>%
+p_len <- readReadLengths("/Users/danielamarin/Downloads/QC/readlength/MOB1_spatial.mapped_length.tab") %>%
     mutate(Length = pmin(Length, 5000)) %>%
     ggplot(aes(x = Length, weight = Count)) +
     geom_histogram(binwidth = 50, fill = "orange") +
     labs(x = "Aligned length (nt)", y = "Reads")
 
-p_int <- readIntronsPerRead(qc_file("introns_per_read.tsv")) %>%
+p_int <- readIntronsPerRead("/Users/danielamarin/Downloads/QC/CIGAR_stats/MOB1_spatial.cigar_stats.tsv.gz") %>%
     mutate(Introns = cut(N, c(-Inf, 0, 5, 10, Inf),
                          labels = c("0", "1-5", "6-10", ">10"))) %>%
     group_by(Introns) %>%
@@ -242,7 +243,7 @@ incomplete annotation.
 ```{r qc-features, fig.width = 3, fig.height = 4}
 feat_colors <- c(CDS = "#48448E", UTR = "#8CCC58",
                  Intronic = "#FC4D97", Intergenic = "#B82578")
-readFeatureStats(qc_file("feature_stats.txt")) %>%
+readFeatureStats("/Users/danielamarin/Downloads/QC/feature_stats/MOB1_spatial.feature_stats.txt") %>%
     mutate(Feature = factor(Feature, levels = rev(names(feat_colors)))) %>%
     ggplot(aes(x = "", y = Fraction, fill = Feature)) +
     geom_col() +
@@ -258,7 +259,11 @@ polyA tail, so coverage rises towards the 3' end; the flatter the curve, the
 more full-length the molecules, and the more exons each read reports on.
 
 ```{r qc-coverage, echo = FALSE, out.width = "70%"}
-knitr::include_graphics(qc_file("TranscriptCoverage.png"))
+knitr::include_graphics("/Users/danielamarin/Downloads/QC/coverage/MOB1_spatial.RefTranscriptLengt.pdf")
+```
+
+```{r qc-coverage, echo = FALSE, out.width = "70%"}
+knitr::include_graphics("/Users/danielamarin/Downloads/QC/coverage/MOB1_spatial.TranscriptCoverage.pdf")
 ```
 
 ### Is the library saturated?
@@ -268,10 +273,10 @@ deduplication: 1 - molecules / reads. A value close to 1 means that more
 sequencing would mostly find the same molecules again.
 
 ```{r qc-saturation, fig.width = 5, fig.height = 4}
-readSaturation(qc_file("satperBC.tab.gz")) %>%
+readSaturation("/Users/danielamarin/Downloads/QC/saturation/MOB1_spatial.satperBC.tab.gz") %>%
     filter(Reads > 0) %>%
     ggplot(aes(x = Reads, y = Saturation)) +
-    geom_point(alpha = 0.2, size = 0.6) +
+    geom_point(alpha = 0.2, size = 0.6, aes(color=log10(Molecules))) +
     scale_x_log10() +
     labs(x = "Reads per barcode", y = "Saturation")
 ```
@@ -287,18 +292,22 @@ position of each spot (and whether it lies under the tissue), and, optionally,
 an image of the tissue.
 
 ```{r read-counts}
-counts_file <- function(suffix) {
-    file.path(data_dir, "counts", paste0(sample_id, ".genes.", suffix))
-}
-counts <- Matrix::readMM(counts_file("matrix.mtx.gz"))
+
+counts <- Matrix::readMM("/Users/danielamarin/Documents/CRG_LPI/Spatial/MOB1_spatial_OF_mod.genes.matrix.mtx")
 counts <- as(counts, "CsparseMatrix")
-genes <- read.delim(counts_file("features.tsv.gz"), header = FALSE,
+genes <- read.delim("/Users/danielamarin/Documents/CRG_LPI/Spatial/MOB1_spatial_OF_mod.genes.features.tsv",
+                    header = FALSE,
                     col.names = c("ID", "Symbol"))
-barcodes <- readLines(counts_file("barcodes.tsv.gz"))
+barcodes <- readLines("/Users/danielamarin/Documents/CRG_LPI/Spatial/MOB1_spatial_OF_mod.genes.barcodes.tsv")
 dimnames(counts) <- list(genes$ID, barcodes)
 dim(counts)
 
-spots <- read.delim(file.path(data_dir, "spatial", "spots.tsv.gz"))
+
+spots<-read.csv("/Users/danielamarin/Google Drive/My Drive/CRG_tempdata/SC-LR/Spatial/spatial/tissue_positions_list.csv",
+              header = F,
+              col.names = c("barcode", "in_tissue", "array_row", "array_col",
+                            "pxl_row_in_fullres", "pxl_col_in_fullres")) %>%
+              mutate(barcode=gsub("-1","",barcode)) %>% filter(barcode %in% colnames(counts))
 head(spots)
 ```
 
@@ -311,11 +320,11 @@ spe <- SpatialExperiment(
     sample_id = "MOB")
 spe$in_tissue <- spe$in_tissue == 1
 
-images <- read.delim(file.path(data_dir, "spatial", "images.tsv"))
+images <- read.delim("/Users/danielamarin/Google Drive/My Drive/CRG_tempdata/SC-LR/Spatial/spatial/tissue_positions_list.csv")
 spe <- addImg(spe,
-              imageSource = file.path(data_dir, "spatial", images$file),
-              scaleFactor = images$scale_factor,
-              sample_id = "MOB", image_id = images$image_id)
+              imageSource = "/Users/danielamarin/Google Drive/My Drive/CRG_tempdata/SC-LR/Spatial/spatial/tissue_lowres_image.png",
+              scaleFactor = NA_real_,
+              sample_id = "MOB", image_id = "lowres")
 spe
 ```
 
@@ -408,7 +417,7 @@ library(Banksy)
 spe <- computeBanksy(spe, assay_name = "logcounts", k_geom = 10,
                      coord_names = c("array_row", "array_col"),
                      compute_agf = TRUE)
-spe <- runBanksyPCA(spe, npcs = 40, lambda = 0.1, use_agf = TRUE)
+spe <- runBanksyPCA(spe, npcs = 40, lambda = 0.1, use_agf = TRUE, lazy=FALSE)
 spe <- clusterBanksy(spe, dimred = "PCA_M1_lam0.1", resolution = 0.4,
                      k_neighbors = 25)
 spe$banksy <- spe$clust_PCA_M1_lam0.1_k25_res0.4
@@ -426,8 +435,9 @@ plotSpots(as.data.frame(colData(spe)), "sc_cluster", size = 2,
 Finally we load the layers that the authors annotated for each spot.
 
 ```{r layers}
-layers <- read.delim(file.path(data_dir, "annotation", "layers.tsv"))
-spe$Layer <- factor(layers$layer[match(spe$barcode, layers$barcode)])
+layers <- read.csv("/Users/danielamarin/Google Drive/My Drive/CRG_tempdata/SC-LR/Spatial/AnnotationsMOB.csv") %>%
+  select(BC,ClusterName)
+spe$Layer <- factor(layers$ClusterName[match(spe$barcode, layers$BC)])
 table(spe$Layer, useNA = "ifany")
 layer_cols <- layerColors(levels(spe$Layer))
 ```
@@ -466,8 +476,7 @@ From here on we group the spots by the authors' layers.
 like `spe`, so the layers come with them.
 
 ```{r read-splicing}
-sce_as <- readSplicepy(file.path(data_dir, "splicing",
-                                 paste0(sample_id, ".rawbc.h5ad")),
+sce_as <- readSplicepy("/Users/danielamarin/Documents/CRG_LPI/Spatial/MOB1_spatial.rawbc.h5ad",
                        spe = spe)
 sce_as
 assayNames(sce_as)
@@ -530,7 +539,10 @@ The workshop data links our exons to their VastDB events by their coordinates
 (see `?matchVastDB`).
 
 ```{r vastdb}
-vastdb <- read.delim(file.path(data_dir, "annotation", "exons_vastdb.tsv.gz"))
+library(data.table)
+vstann<-"https://vastdb.crg.eu/downloads/mm10/EVENT_INFO-mm10.tab.gz"
+vastdb <- fread(vstann,select = c("GENE","EVENT","COORD_o", "LE_o","FULL_CO")) %>%
+  filter(grepl("EX",EVENT))
 head(vastdb)
 vastdb_url <- function(id) paste0("https://vastdb.crg.eu/event/", id, "@mm10")
 ```
