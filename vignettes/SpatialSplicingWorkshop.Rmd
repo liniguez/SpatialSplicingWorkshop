@@ -73,7 +73,7 @@ and try the exercises when asked.
 
 ## R / Bioconductor packages used
 
-`SpatialExperiment`, `SingleCellExperiment`, `scrapper`, `scater`, `scran`,
+`SpatialExperiment`, `SingleCellExperiment`, `scrapper`, `scater`,
 `bluster`, `Banksy`, `anndataR`, `ggplot2`, `dplyr`, and this workshop
 package, `SpatialSplicingWorkshop`, which holds the helper functions.
 
@@ -383,9 +383,9 @@ of the principal components and a graph-based clustering.
 ```{r sc-style}
 set.seed(2026)
 spe <- scater::runUMAP(spe, dimred = "PCA")
-spe$sc_cluster <- scran::clusterCells(
-    spe, use.dimred = "PCA",
-    BLUSPARAM = bluster::SNNGraphParam(k = 20, cluster.fun = "louvain"))
+spe$sc_cluster <- bluster::clusterRows(
+    reducedDim(spe, "PCA"),
+    bluster::SNNGraphParam(k = 20, cluster.fun = "louvain"))
 table(spe$sc_cluster)
 ```
 

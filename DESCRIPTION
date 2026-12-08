@@ -41,7 +41,6 @@ Suggests:
     patchwork,
     rmarkdown,
     scater,
-    scran,
     scrapper,
     testthat (>= 3.0.0),
     uwot,
