@@ -438,7 +438,12 @@ Finally we load the layers that the authors annotated for each spot.
 
 ```{r layers}
 layers <- read.delim(file.path(data_dir, "annotation", "layers.tsv"))
-spe$Layer <- factor(layers$layer[match(spe$barcode, layers$barcode)])
+## From the inside of the bulb to the outside.
+layer_order <- c("Granule Cell Layer (GCL+RMS)", "Mitral Cell Layer (MCL)",
+                 "Outer plexiform Layer (EPL)", "Glomerular Layer (GL)",
+                 "Olfactory Nerve Layer (ONL)")
+spe$Layer <- factor(layers$layer[match(spe$barcode, layers$barcode)],
+                    levels = layer_order)
 table(spe$Layer, useNA = "ifany")
 layer_cols <- layerColors(levels(spe$Layer))
 ```

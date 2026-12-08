@@ -1,7 +1,7 @@
 ## Build the workshop data archive (SpatialSplicingWorkshop_data.tar.gz):
 ## small, fast-to-load files taken from a LiteraC run of a Visium section.
-## Run once by the workshop authors; upload the archive to Zenodo and set its
-## address in R/io.R (.DATA_URL).
+## Run once by the workshop authors; upload the archive as a release asset of
+## the repository and set its address in R/io.R (.DATA_URL).
 ##
 ## Needs: data.table, Matrix, jsonlite, pdftools and anndataR.
 
