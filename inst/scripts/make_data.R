@@ -28,7 +28,7 @@ inputs <- c(paste0(counts_prefix, c("matrix.mtx", "features.tsv", "barcodes.tsv"
             qc("summaries", "number_summary.txt"), qc("readlength", "mapped_length.tab"),
             qc("feature_stats", "feature_stats.txt"), qc("saturation", "satperBC.tab.gz"),
             qc("CIGAR_stats", "cigar_stats.tsv.gz"),
-            qc("coverage", "TranscriptCoverage.pdf"), qc("coverage", "RefTranscriptLengt.pdf"))
+            qc("coverage", "TxCoverage_byLength.pdf"), qc("coverage", "RefTranscriptLengt.pdf"))
 if (any(!file.exists(inputs))) {
     stop("Missing input files:\n", paste(inputs[!file.exists(inputs)], collapse = "\n"))
 }
@@ -105,7 +105,7 @@ rd <- as.data.frame(SummarizedExperiment::rowData(sce))
 colnames(rd) <- toupper(colnames(rd))
 vast <- data.table::fread(vastdb_file,
                           select = c("GENE", "EVENT", "COORD_o", "LE_o", "FULL_CO"))
-vast <- vast[grepl("EX", vast$EVENT) & vast$GENE %in% rd$GENE_NAME, ]
+vast <- vast[grepl("EX", vast$EVENT), ]
 data.table::fwrite(vast, out("annotation", "vastdb_mm10_exons.tab"), sep = "\t")
 writeLines(readLines(out("annotation", "vastdb_mm10_exons.tab")),
            gzfile(out("annotation", "vastdb_mm10_exons.tab.gz")))
@@ -121,7 +121,7 @@ n <- data.table::fread(qc("CIGAR_stats", "cigar_stats.tsv.gz"), select = "N")[["
 data.table::fwrite(as.data.frame(table(N = n), responseName = "Reads"),
                    out("QC", paste0(sample_id, ".introns_per_read.tsv")), sep = "\t")
 ## PDF plots -> PNG, to show them in the HTML vignette.
-for (plot in c("TranscriptCoverage", "RefTranscriptLengt")) {
+for (plot in c("TxCoverage_byLength", "RefTranscriptLengt")) {
     pdftools::pdf_convert(qc("coverage", paste0(plot, ".pdf")),
                           format = "png", dpi = 150, pages = 1,
                           filenames = out("QC", paste0(sample_id, ".", plot, ".png")))
