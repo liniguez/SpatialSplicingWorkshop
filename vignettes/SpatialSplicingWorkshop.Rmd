@@ -253,21 +253,28 @@ readFeatureStats(qc_file("feature_stats.txt")) %>%
 ### Do the reads cover whole transcripts?
 
 LiteraC maps the reads to a set of housekeeping transcripts and plots their
-coverage from the 5' to the 3' end. A 3' Visium library is primed at the
-polyA tail, so coverage rises towards the 3' end; the flatter the curve, the
-more full-length the molecules, and the more exons each read reports on.
+coverage from the 5' (0) to the 3' end (1). A 3' Visium library is primed at
+the polyA tail, so coverage rises towards the 3' end; the flatter the curve,
+the more full-length the molecules, and the more exons each read reports on.
 
-```{r qc-coverage, echo = FALSE, out.width = "70%"}
-knitr::include_graphics(qc_file("TranscriptCoverage.png"))
-```
-
-The curve is an average over the housekeeping transcripts, whose lengths are
-shown below (with their quartiles). Long transcripts are harder to cover from
-end to end, so read the coverage with their lengths in mind.
+Long transcripts are harder to cover from end to end, so the transcripts are
+split into quartiles of length (their lengths are shown below), and each
+panel shows the coverage of one quartile, from the shortest (Q1) to the
+longest (Q4).
 
 ```{r qc-tx-lengths, echo = FALSE, out.width = "70%"}
 knitr::include_graphics(qc_file("RefTranscriptLengt.png"))
 ```
+
+```{r qc-coverage, echo = FALSE, out.width = "90%"}
+knitr::include_graphics(qc_file("TxCoverage_byLength.png"))
+```
+
+Short transcripts (Q1) are covered almost uniformly: most reads span the
+whole molecule. As transcripts get longer, the 5' end is reached by fewer
+reads, and for the longest ones (Q4) coverage is concentrated in the last
+third. Splicing events near the 3' end of long genes are therefore measured
+better than those near their 5' end.
 
 ### Is the library saturated?
 

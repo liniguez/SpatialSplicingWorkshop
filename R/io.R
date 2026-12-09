@@ -82,5 +82,5 @@ getWorkshopData <- function(url = getOption("SpatialSplicingWorkshop.data_url",
 }
 
 ## The data archive is a release asset of the workshop repository.
-.DATA_URL <- "https://github.com/liniguez/SpatialSplicingWorkshop/releases/download/data-v0.1/SpatialSplicingWorkshop_data.tar.gz"
+.DATA_URL <- "https://github.com/liniguez/SpatialSplicingWorkshop/releases/download/data-v0.2/SpatialSplicingWorkshop_data.tar.gz"
 .DATA_DIR <- "SpatialSplicingWorkshop_data"
