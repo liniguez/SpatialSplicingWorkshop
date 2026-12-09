@@ -23,6 +23,7 @@ Imports:
     ggplot2,
     Matrix,
     methods,
+    rhdf5,
     rlang,
     SingleCellExperiment,
     SpatialExperiment,
