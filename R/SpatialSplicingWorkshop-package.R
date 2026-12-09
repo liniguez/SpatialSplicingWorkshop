@@ -8,4 +8,7 @@
 #' @keywords internal
 #' @importFrom rlang .data
 #' @importFrom dplyr %>%
+#' @importFrom SingleCellExperiment SingleCellExperiment
+#' @importFrom SpatialExperiment SpatialExperiment
+#' @importFrom rhdf5 h5ls
 "_PACKAGE"

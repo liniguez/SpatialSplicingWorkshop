@@ -30,7 +30,6 @@ Imports:
     stats,
     SummarizedExperiment,
     tibble,
-    tidyr,
     tools,
     utils,
     anndataR
