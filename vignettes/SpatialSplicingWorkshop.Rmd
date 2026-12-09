@@ -262,12 +262,22 @@ split into quartiles of length (their lengths are shown below), and each
 panel shows the coverage of one quartile, from the shortest (Q1) to the
 longest (Q4).
 
-```{r qc-tx-lengths, echo = FALSE, out.width = "70%"}
-knitr::include_graphics(qc_file("RefTranscriptLengt.png"))
+```{r qc-show-png, echo = FALSE}
+## The PNGs live in the data cache, outside the vignette folder, so they are
+## drawn as figures (include_graphics() would link to a path that does not
+## exist on the website).
+show_png <- function(file) {
+    grid::grid.newpage()
+    grid::grid.raster(png::readPNG(file))
+}
 ```
 
-```{r qc-coverage, echo = FALSE, out.width = "90%"}
-knitr::include_graphics(qc_file("TxCoverage_byLength.png"))
+```{r qc-tx-lengths, echo = FALSE, fig.width = 6, fig.height = 4, out.width = "70%"}
+show_png(qc_file("RefTranscriptLengt.png"))
+```
+
+```{r qc-coverage, echo = FALSE, fig.width = 10, fig.height = 6, out.width = "90%"}
+show_png(qc_file("TxCoverage_byLength.png"))
 ```
 
 Short transcripts (Q1) are covered almost uniformly: most reads span the

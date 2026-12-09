@@ -39,6 +39,7 @@ Suggests:
     bluster,
     knitr,
     patchwork,
+    png,
     rmarkdown,
     scater,
     scrapper,
