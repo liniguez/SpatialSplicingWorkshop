@@ -73,10 +73,15 @@ getWorkshopData <- function(url = getOption("SpatialSplicingWorkshop.data_url",
     }
     bfc <- BiocFileCache::BiocFileCache(cache, ask = FALSE)
     tarball <- BiocFileCache::bfcrpath(bfc, url)
-    dest <- file.path(cache, "data")
+    ## One folder per archive, so a new data release is unpacked again instead
+    ## of reusing the files of an older one.
+    dest <- file.path(cache, "data", names(tarball))
     data_dir <- file.path(dest, .DATA_DIR)
-    if (!dir.exists(data_dir)) {
+    done <- file.path(dest, ".unpacked")
+    if (!file.exists(done)) {
+        unlink(dest, recursive = TRUE)
         utils::untar(tarball, exdir = dest)
+        file.create(done)
     }
     data_dir
 }
