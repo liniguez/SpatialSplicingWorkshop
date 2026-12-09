@@ -1,0 +1,24 @@
+name: banksy_sweep (temporary)
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/scripts/banksy_sweep.R']
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    container: bioconductor/bioconductor_docker:RELEASE_3_24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: /usr/local/lib/R/site-library
+          key: ${{ runner.os }}-bioc-3.24-none
+          restore-keys: ${{ runner.os }}-bioc-3.24-
+      - name: Install
+        run: |
+          install.packages("remotes")
+          remotes::install_deps(dependencies = TRUE, repos = BiocManager::repositories())
+          remotes::install_local(".", dependencies = FALSE, upgrade = "never", build_vignettes = FALSE)
+        shell: Rscript {0}
+      - name: Sweep
+        run: Rscript .github/scripts/banksy_sweep.R
