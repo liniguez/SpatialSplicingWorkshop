@@ -4,7 +4,9 @@ WORKDIR /home/rstudio
 
 COPY --chown=rstudio:rstudio . /home/rstudio/
 
-# Install the workshop package with all its dependencies (Suggests included,
-# so the vignette can run) and build the vignette.
-RUN Rscript -e "options(repos = c(CRAN = 'https://cran.r-project.org')); BiocManager::install(ask = FALSE)"
-RUN Rscript -e "options(repos = BiocManager::repositories()); devtools::install('.', dependencies = TRUE, build_vignettes = TRUE)"
+# Dependencies from the Bioconductor 3.24 repositories (Suggests included, so
+# the vignette can run), the same way as the CI check.
+RUN Rscript -e "remotes::install_deps('.', dependencies = TRUE, upgrade = 'never', repos = BiocManager::repositories())"
+
+# Build the package with its vignette (downloads the workshop data) and install it.
+RUN R CMD build . && R CMD INSTALL SpatialSplicingWorkshop_*.tar.gz && rm SpatialSplicingWorkshop_*.tar.gz
