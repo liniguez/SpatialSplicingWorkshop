@@ -431,15 +431,31 @@ the weight of the neighbourhood; with `compute_agf = TRUE` BANKSY also uses
 how expression changes around each spot (the azimuthal Gabor filter), which
 helps with thin layers.
 
+Three choices matter here:
+
+- **The neighbours.** Visium spots sit on a hexagonal grid. In the array
+  coordinates, neighbours on the same row are 2 columns apart but rows are
+  only 1 apart, so we rescale the rows by $\sqrt{3}$ to get true distances,
+  and take the 6 spots of the first ring as neighbours (`k_geom = 6`).
+- **The genes.** As for the PCA, we keep only the highly variable genes.
+- **`lambda`.** The layers of the olfactory bulb are only a few spots wide, so
+  a small weight on the neighbourhood works best here; the BANKSY default for
+  domains (`lambda = 0.8`) blurs the thin layers together (see Exercise 2).
+
 ```{r banksy}
 library(Banksy)
-spe <- computeBanksy(spe, assay_name = "logcounts", k_geom = 10,
-                     coord_names = c("array_row", "array_col"),
-                     compute_agf = TRUE)
-spe <- runBanksyPCA(spe, npcs = 40, lambda = 0.1, use_agf = TRUE, lazy = FALSE)
-spe <- clusterBanksy(spe, dimred = "PCA_M1_lam0.1", resolution = 0.4,
-                     k_neighbors = 25)
-spe$banksy <- spe$clust_PCA_M1_lam0.1_k25_res0.4
+spe$hex_x <- spe$array_col
+spe$hex_y <- spe$array_row * sqrt(3)
+spe_hvg <- spe[rowData(spe)$hvg, ]
+spe_hvg <- computeBanksy(spe_hvg, assay_name = "logcounts", k_geom = 6,
+                         coord_names = c("hex_x", "hex_y"),
+                         compute_agf = TRUE)
+spe_hvg <- runBanksyPCA(spe_hvg, npcs = 20, lambda = 0.1, use_agf = TRUE,
+                        lazy = FALSE, seed = 1)
+spe_hvg <- clusterBanksy(spe_hvg, dimred = "PCA_M1_lam0.1", resolution = 0.5,
+                         k_neighbors = 50, seed = 1)
+spe$banksy <- spe_hvg$clust_PCA_M1_lam0.1_k50_res0.5
+table(spe$banksy)
 ```
 
 ```{r banksy-plot, fig.width = 10, fig.height = 4.5}
@@ -491,7 +507,9 @@ From here on we group the spots by the authors' layers.
 > example *Nrgn*, *Apoe* or *Cox8a*. Hint:
 > `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
 > `logcounts(spe)[id, ]` as a column of `as.data.frame(colData(spe))` and use
-> `plotSpots()`. Try `lambda = 0.2` in BANKSY: does the ARI change?
+> `plotSpots()`. Run BANKSY again with `lambda = 0.8` (re-run
+> `runBanksyPCA()` and use `dimred = "PCA_M1_lam0.8"`): what happens to the
+> thin layers, and to the ARI?
 
 # Splicing counts per spot
 
