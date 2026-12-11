@@ -59,7 +59,7 @@ matchVastDB <- function(exons, vastdb) {
     ex[] <- lapply(ex, function(x) if (is.factor(x)) as.character(x) else x)
     keep <- intersect(c("EVENT", "COORD_o", "LE_o", "FULL_CO"), colnames(vast))
     ex <- tibble::as_tibble(ex[, setdiff(colnames(ex), keep), drop = FALSE],
-                            rownames = "event")
+                            rownames = "ID")
 
     ## Middle exon of FULL_CO: "upstream,START-END,downstream".
     mid <- vapply(strsplit(vast$FULL_CO, ",", fixed = TRUE),
