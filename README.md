@@ -1,6 +1,6 @@
 # Alternative splicing in space with long-read spatial transcriptomics
 
-A Bioconductor workshop (90 min) on measuring exon inclusion across the layers
+A Bioconductor workshop (120 min) on measuring exon inclusion across the layers
 of a tissue from Visium libraries sequenced with Oxford Nanopore long reads.
 
 We start from the output of the **LiteraC** long-read pipeline, review its
@@ -62,6 +62,7 @@ environment variable `SPATIALSPLICING_DATA` to its folder.
   `readIntronsPerRead()`, `readSaturation()`), the splicing counts
   (`readSplicepy()`), PSI per spot or group of spots (`calcPSI()`,
   `coverageScore()`), layer-specific exons (`getGroupSpecificEvents()`),
-  VastDB annotation (`matchVastDB()`) and a plot of one exon (`plotEvent()`).
+  VastDB annotation (`matchVastDB()`), ALRA imputation of gene expression
+  (`runALRA()`) and a plot of one exon (`plotEvent()`).
 * `inst/scripts/make_data.R`: how the workshop data was built from a LiteraC
   run.

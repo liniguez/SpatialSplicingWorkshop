@@ -27,6 +27,7 @@ Imports:
     rlang,
     SingleCellExperiment,
     SpatialExperiment,
+    stats,
     SummarizedExperiment,
     tibble,
     tools,

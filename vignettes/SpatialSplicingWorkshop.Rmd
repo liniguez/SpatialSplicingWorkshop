@@ -50,8 +50,11 @@ bulb apart. We first read LiteraC's quality control to decide whether
 the library is good enough for splicing analysis. We then look for the
 layers of the tissue three ways: as if the spots were single cells, with
 the spatial clustering of BANKSY, and with the authors' annotation.
-Finally we measure exon inclusion (PSI) per spot and per layer, test
-which exons change between layers, and compare them with VastDB.
+Then we measure exon inclusion (PSI) per spot and per layer, test which
+exons change between layers, and compare them with VastDB. Finally we
+ask whether microexons are skipped in the outer layer, relate that to
+the expression of their regulators imputed with ALRA, and prepare a
+search for RNA-binding motifs.
 
 ## Prerequisites
 
@@ -68,6 +71,8 @@ Useful background:
   Analyses](https://lmweber.org/OSTA/)
 - Singh *et al.* (2024), BANKSY unifies cell typing and tissue domain
   segmentation. *Nature Genetics*.
+- Linderman *et al.* (2022), Zero-preserving imputation of single-cell
+  RNA-seq data. *Nature Communications* 13: 192 (ALRA).
 - Lebrigand *et al.* (2023), The spatial landscape of gene expression
   isoforms in tissue sections. *Nucleic Acids Research* 51(8): e47
   ([link](https://academic.oup.com/nar/article/51/8/e47/7079641)). The
@@ -102,10 +107,12 @@ of the R Graph Gallery.
 | LiteraC: the pipeline and its quality control                  | 15 min     |
 | A `SpatialExperiment` and spot QC                              | 10 min     |
 | Finding the layers: single-cell style, BANKSY, authors' layers | 20 min     |
-| Splicing counts: from reads per spot to PSI per layer, VastDB  | 15 min     |
-| Layer-specific exons: per-spot test and pooled PSI             | 15 min     |
+| Splicing per spot: sparse counts, classes, beta-binomial test  | 20 min     |
+| VastDB, PSI per layer and layer-specific exons                 | 15 min     |
+| Microexons in the outer layer and ALRA imputation              | 15 min     |
+| RNA-binding motifs                                             | 10 min     |
 | Wrap-up and questions                                          | 5 min      |
-| **Total**                                                      | **90 min** |
+| **Total**                                                      | **120 min** |
 
 ## Workshop goals and objectives
 
@@ -129,6 +136,10 @@ of the R Graph Gallery.
 - Test whether the inclusion of an exon changes between layers, using
   the PSI of every spot.
 - Find layer-specific exons from the PSI pooled per layer.
+- Test whether microexons are skipped in a layer, and relate it to the
+  expression of their regulators after imputation with ALRA.
+- Prepare the regions flanking regulated exons for an RNA-binding motif
+  search.
 
 # Introduction: splicing, Visium and long reads
 
@@ -1021,42 +1032,181 @@ plotEvent(psi_layer, sce_as, top$ID, colors = layer_cols)
 > which layer are they different, are they more included or skipped
 > there, and what does VastDB say about them?
 
-# Further exploration
+# Microexons in the outer layer
 
-These analyses go beyond the 90 minutes; the code is ready to run.
+**Microexons** are exons of 3 to 30 nucleotides. Many of them are
+included only in neurons, where the splicing factors SRRM4 (nSR100) and
+SRRM3 recognise them; elsewhere they are skipped. The olfactory nerve
+layer (ONL), the outer layer of the bulb, is made of the axons of the
+olfactory neurons and of glial cells (olfactory ensheathing cells), with
+few neuronal cell bodies. Are microexons skipped there?
 
 ## Exon length
 
-Exons whose length is a multiple of 3 keep the reading frame. Short
-(3-27 nt) neural microexons are often regulated by SRRM3/SRRM4.
+The row data of `sce_as` gives the start and end of each exon; with
+alternative ends we take the first one.
 
-```{r exon-length, eval = FALSE}
-specific %>%
-    filter(!is.na(LE_o)) %>%
-    mutate(Size = cut(LE_o, c(2, 27, 50, 100, Inf),
-                      labels = c("3-27", "28-50", "51-100", ">100")),
-           Direction = ifelse(dPSI > 0, "Included", "Skipped")) %>%
-    ggplot(aes(x = Size, y = dPSI, color = Direction)) +
-    geom_jitter(height = 0, width = 0.2) +
-    facet_wrap(~EnrichedGrp, ncol = 1) +
-    scale_color_manual(values = c("firebrick", "royalblue")) +
-    labs(x = "Exon length (nt)", y = "dPSI vs other layers")
+```{r exon-info}
+exon_info <- as.data.frame(rowData(sce_as)) %>%
+    mutate(ID = rownames(sce_as),
+           start = as.numeric(sub("\\+.*", "", as.character(STARTS))),
+           end = as.numeric(sub("\\+.*", "", as.character(ENDS))),
+           length = end - start + 1,
+           microexon = length <= 30) %>%
+    select(ID, GENE_NAME, CHROM, STRAND, start, end, length, microexon)
+dplyr::count(exon_info, microexon)
 ```
 
-## Splicing regulators
+## Are microexons skipped in the ONL?
 
-Do the layers with more included microexons express more *Srrm3* or
-*Srrm4*?
+We take the exons quantified in every layer and not constitutive (or
+cryptic) in all of them. For each layer, `dPSI` is its PSI minus the mean
+PSI of the other layers: negative when the exon is more skipped there.
+We then compare the `dPSI` of microexons with that of longer exons, layer
+by layer, with a Wilcoxon rank-sum test.
 
-```{r srrm, eval = FALSE}
-for (g in c("Srrm3", "Srrm4")) {
-    id <- rownames(spe)[rowData(spe)$Symbol == g]
-    print(scater::plotExpression(spe, id, x = "Layer", assay.type = "logcounts") +
-              ggtitle(g))
+```{r microexon-dpsi, fig.width = 9, fig.height = 4}
+n_layers <- nlevels(psi_layer$group)
+dpsi <- psi_layer %>%
+    group_by(ID) %>%
+    filter(n() == n_layers, !all(Class == "Cons"), !all(Class == "Cryp")) %>%
+    mutate(dPSI = PSI - (sum(PSI) - PSI) / (n() - 1)) %>%
+    ungroup() %>%
+    left_join(exon_info, by = "ID") %>%
+    mutate(Exon = ifelse(microexon, "Microexon (<= 30 nt)", "Longer exon"))
+dplyr::count(distinct(dpsi, ID, Exon), Exon)
+
+dpsi %>%
+    group_by(group) %>%
+    summarise(median_micro = median(dPSI[microexon]),
+              median_longer = median(dPSI[!microexon]),
+              p = wilcox.test(dPSI[microexon], dPSI[!microexon])$p.value) %>%
+    mutate(padj = p.adjust(p, "BH"))
+
+ggplot(dpsi, aes(x = group, y = dPSI, fill = Exon)) +
+    geom_hline(yintercept = 0, linetype = "dashed") +
+    geom_boxplot(outlier.shape = NA) +
+    coord_cartesian(ylim = c(-0.3, 0.3)) +
+    scale_fill_manual(values = c("grey80", "#CC79A7")) +
+    labs(x = NULL, y = "dPSI (layer - other layers)", fill = NULL) +
+    theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+## Microexon inclusion spot by spot
+
+One microexon has few reads in a spot, but all the alternative microexons
+together have many. For each spot we add up the inclusion and the total
+reads of those microexons and compute one inclusion score:
+
+```{r microexon-spots, fig.width = 5, fig.height = 4.5}
+alt_micro <- unique(dpsi$ID[dpsi$microexon])
+micro_score <- as.data.frame(colData(sce_as)) %>%
+    mutate(incl = Matrix::colSums(incl_per_exon_spot[alt_micro, ]),
+           total = Matrix::colSums(reads_per_exon_spot[alt_micro, ]),
+           Microexon_PSI = ifelse(total >= 20, incl / total, NA))
+
+plotSpots(micro_score, "Microexon_PSI", size = 2,
+          title = "Inclusion of alternative microexons") +
+    scale_color_gradientn(colors = paletteer_d("LaCroixColoR::Orange", direction = -1),
+                          na.value = "grey90", name = "PSI")
+```
+
+# Who includes the microexons? Imputing with ALRA
+
+SRRM4 and SRRM3 are expressed at low levels, so most spots show zero
+reads for them even where they are expressed: the spot captured none of
+their few molecules (a *dropout*). **ALRA** (Linderman *et al.*, 2022)
+fills in those zeros from the structure of the whole dataset: it
+approximates the expression matrix with a few components, sets to zero
+what is below the noise level of each gene, and keeps the zeros that are
+likely to be real. `runALRA()` reimplements the published algorithm
+(see `?runALRA`).
+
+```{r alra}
+## Genes detected in at least 10 spots.
+expressed <- Matrix::rowSums(counts(spe) > 0) >= 10
+alra <- runALRA(logcounts(spe)[expressed, ])
+attr(alra, "k")
+rownames(alra) <- rowData(spe)$Symbol[expressed]
+```
+
+Before and after ALRA, for *Srrm4*, *Srrm3* and *Ptbp1*, a splicing
+factor of non-neuronal cells that represses neuronal exons:
+
+```{r alra-plots, fig.width = 10, fig.height = 6.5}
+regulators <- c("Srrm4", "Srrm3", "Ptbp1")
+expr_df <- as.data.frame(colData(spe))
+plots <- list()
+for (g in regulators) {
+    id <- rownames(spe)[rowData(spe)$Symbol == g][1]
+    expr_df[[paste0(g, "_raw")]] <- as.numeric(logcounts(spe)[id, ])
+    expr_df[[paste0(g, "_ALRA")]] <- alra[g, ]
+    plots[[paste(g, "raw")]] <- plotSpots(expr_df, paste0(g, "_raw"), title = paste(g, "(logcounts)")) +
+        scale_color_viridis_c(name = NULL)
+    plots[[paste(g, "ALRA")]] <- plotSpots(expr_df, paste0(g, "_ALRA"), title = paste(g, "(ALRA)")) +
+        scale_color_viridis_c(name = NULL)
 }
+wrap_plots(plots, ncol = 3, byrow = FALSE)
 ```
+
+Does the inclusion of microexons follow the expression of *Srrm4*?
+
+```{r alra-micro, fig.width = 9, fig.height = 4}
+micro_score$Srrm4 <- alra["Srrm4", match(rownames(micro_score), colnames(alra))]
+micro_score$Ptbp1 <- alra["Ptbp1", match(rownames(micro_score), colnames(alra))]
+cor_df <- micro_score %>% filter(!is.na(Microexon_PSI))
+
+cor.test(cor_df$Srrm4, cor_df$Microexon_PSI, method = "spearman", exact = FALSE)
+cor.test(cor_df$Ptbp1, cor_df$Microexon_PSI, method = "spearman", exact = FALSE)
+
+p_srrm4 <- ggplot(cor_df, aes(x = Srrm4, y = Microexon_PSI, color = Layer)) +
+    geom_point(size = 1) +
+    scale_color_manual(values = layer_cols) +
+    labs(x = "Srrm4 (ALRA)", y = "Microexon inclusion")
+p_ptbp1 <- ggplot(cor_df, aes(x = Ptbp1, y = Microexon_PSI, color = Layer)) +
+    geom_point(size = 1) +
+    scale_color_manual(values = layer_cols) +
+    labs(x = "Ptbp1 (ALRA)", y = "Microexon inclusion")
+p_srrm4 + p_ptbp1 + plot_layout(guides = "collect")
+```
+
+> **Exercise 4.** Compare the share of spots with *Srrm4* above zero in
+> each layer before (`expr_df$Srrm4_raw`) and after ALRA
+> (`expr_df$Srrm4_ALRA`). Why could imputation also mislead us?
+
+# RNA-binding motifs
+
+Which RNA-binding proteins could make the ONL skip its exons? Their
+binding motifs should be enriched near the regulated exons, in the
+introns that flank them, compared with exons whose inclusion does not
+change. We prepare the regions to search: the exons more skipped in the
+ONL, a background of exons that do not change, and 250 nt of intron on
+each side.
+
+```{r motif-regions}
+flank <- 250
+onl <- "Olfactory Nerve Layer (ONL)"
+onl_dpsi <- dpsi %>% filter(group == onl)
+
+regions <- onl_dpsi %>%
+    mutate(Set = case_when(dPSI <= -0.1 ~ "Skipped in ONL",
+                           abs(dPSI) < 0.02 ~ "Background",
+                           .default = NA)) %>%
+    filter(!is.na(Set)) %>%
+    transmute(ID, GENE_NAME, Set, CHROM, STRAND, start, end,
+              upstream_start = ifelse(STRAND == "+", start - flank, end + 1),
+              upstream_end = ifelse(STRAND == "+", start - 1, end + flank),
+              downstream_start = ifelse(STRAND == "+", end + 1, start - flank),
+              downstream_end = ifelse(STRAND == "+", end + flank, start - 1))
+dplyr::count(regions, Set)
+```
+
+> **To be completed:** the motif enrichment itself (for example with the
+> position weight matrices of known RNA-binding proteins) will be added
+> here.
 
 # Session info
+
 
 ```{r session-info}
 sessionInfo()

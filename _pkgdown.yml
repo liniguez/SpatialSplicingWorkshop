@@ -36,6 +36,9 @@ reference:
       - coverageScore
       - getGroupSpecificEvents
       - matchVastDB
+  - title: Gene expression
+    contents:
+      - runALRA
   - title: Plotting
     contents:
       - plotEvent
