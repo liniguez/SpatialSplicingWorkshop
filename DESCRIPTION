@@ -1,6 +1,6 @@
 Package: SpatialSplicingWorkshop
 Title: Alternative Splicing in Space with Long-Read Spatial Transcriptomics
-Version: 0.1.0
+Version: 0.2.0
 Authors@R:
     person("Luis P.", "Iñiguez", role = c("aut", "cre"),
            email = "maintainer@example.org")
@@ -37,7 +37,9 @@ Suggests:
     Banksy,
     BiocStyle,
     bluster,
+    glmmTMB,
     knitr,
+    paletteer,
     patchwork,
     png,
     rmarkdown,

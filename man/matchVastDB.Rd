@@ -16,7 +16,7 @@ with columns \code{EVENT}, \code{COORD_o}, \code{LE_o} and \code{FULL_CO}: a pat
 the table already read.}
 }
 \value{
-\code{exons} as a tibble with an \code{event} column (its row names) and the
+\code{exons} as a tibble with an \code{ID} column (its row names) and the
 VastDB columns \code{EVENT}, \code{COORD_o}, \code{LE_o} and \code{FULL_CO} (\code{NA} without a
 match). Columns of \code{exons} with those names are replaced. An exon can
 match more than one VastDB event, and then has one row per event.

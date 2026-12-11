@@ -15,10 +15,10 @@ test_that("coverageScore follows the thresholds", {
     expect_equal(s, c("SOK", "OK", "LOW", "VLOW", "UNBL", "SUFF", "N"))
 })
 
-test_that("pseudobulkPSI counts each read once", {
-    res <- pseudobulkPSI(toy_sce(), group = c("A", "A", "B", NA),
+test_that("calcPSI counts each read once", {
+    res <- calcPSI(toy_sce(), group = c("A", "A", "B", NA),
                          keep_uncovered = TRUE)
-    a1 <- res[res$event == "e1" & res$group == "A", ]
+    a1 <- res[res$ID == "e1" & res$group == "A", ]
     ## inclusion = (10 + 0) + (9 + 1) - (8 + 0) = 12; exclusion = 11
     expect_equal(a1$inclusion, 12)
     expect_equal(a1$excl, 11)
@@ -27,14 +27,39 @@ test_that("pseudobulkPSI counts each read once", {
     expect_equal(a1$BC_incl, 2)
     expect_setequal(levels(res$group), c("A", "B"))
     ## Group B, e2: 2 + 1 - 1 = 2 inclusion, 9 exclusion
-    b2 <- res[res$event == "e2" & res$group == "B", ]
+    b2 <- res[res$ID == "e2" & res$group == "B", ]
     expect_equal(b2$PSI, 2 / 11)
     expect_equal(b2$Class, "AS")
 })
 
-test_that("pseudobulkPSI drops poorly covered exons by default", {
-    res <- pseudobulkPSI(toy_sce(), group = c("A", "A", "B", "B"))
+test_that("calcPSI drops poorly covered exons by default", {
+    res <- calcPSI(toy_sce(), group = c("A", "A", "B", "B"))
     expect_true(all(res$SCORE != "N"))
+})
+
+test_that("calcPSI gives one PSI per spot by default", {
+    sce <- toy_sce()
+    res <- calcPSI(sce, keep_uncovered = TRUE)
+    expect_setequal(levels(res$group), colnames(sce))
+    ## Spot s4 has no reads: no rows for it.
+    expect_false("s4" %in% res$group)
+    for (s in c("s1", "s2", "s3")) {
+        p <- perSpotPSI(sce, "e1")
+        r <- res[res$ID == "e1" & res$group == s, ]
+        expect_equal(r$PSI, p$PSI[p$spot == s])
+    }
+})
+
+test_that("calcPSI works on sparse assays", {
+    sce <- toy_sce()
+    sp <- sce
+    for (a in SummarizedExperiment::assayNames(sp)) {
+        SummarizedExperiment::assay(sp, a) <- methods::as(
+            SummarizedExperiment::assay(sp, a), "CsparseMatrix")
+    }
+    g <- c("A", "A", "B", "B")
+    expect_equal(calcPSI(sp, g, keep_uncovered = TRUE),
+                 calcPSI(sce, g, keep_uncovered = TRUE))
 })
 
 test_that("perSpotPSI gives NA without reads", {
@@ -108,7 +133,7 @@ test_that("matchVastDB matches exons by coordinates, with alternative ends", {
         EVENT = factor(NA),
         row.names = c("Grin1:a", "Gnas:b", "X:c"))
     res <- matchVastDB(exons, vast)
-    expect_equal(res$event, c("Grin1:a", "Gnas:b", "X:c"))
+    expect_equal(res$ID, c("Grin1:a", "Gnas:b", "X:c"))
     expect_equal(res$EVENT, c("MmuEX0000001", "MmuEX0000002", NA))
     expect_equal(res$LE_o, c(111L, 24L, NA))
     expect_equal(sum(colnames(res) == "EVENT"), 1L)

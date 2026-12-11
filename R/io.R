@@ -5,7 +5,7 @@
 #'
 #' Reads `results/splicepy/<id>.rawbc.h5ad`, which holds, for every exon and
 #' every barcode, the reads that include the exon (`incl_acceptor`,
-#' `incl_donor`, `incl_both`) or skip it (`excl`). See [pseudobulkPSI()] for
+#' `incl_donor`, `incl_both`) or skip it (`excl`). See [calcPSI()] for
 #' what each layer counts.
 #'
 #' @param h5ad Path to the `.rawbc.h5ad` file.

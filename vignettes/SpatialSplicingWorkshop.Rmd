@@ -44,14 +44,14 @@ reads keeps both the spatial barcode and the whole transcript, so exon
 inclusion can be measured spot by spot.
 
 In this workshop we follow a mouse olfactory bulb (MOB) Visium section
-sequenced with ONT, from the output of the long-read pipeline
+sequenced with ONT (Lebrigand *et al.*, 2023), from the output of the long-read pipeline
 **LiteraC** to a list of exons whose inclusion sets one layer of the
 bulb apart. We first read LiteraC's quality control to decide whether
 the library is good enough for splicing analysis. We then look for the
 layers of the tissue three ways: as if the spots were single cells, with
 the spatial clustering of BANKSY, and with the authors' annotation.
-Finally we measure exon inclusion (PSI) per layer and compare it with
-VastDB.
+Finally we measure exon inclusion (PSI) per spot and per layer, test
+which exons change between layers, and compare them with VastDB.
 
 ## Prerequisites
 
@@ -68,6 +68,10 @@ Useful background:
   Analyses](https://lmweber.org/OSTA/)
 - Singh *et al.* (2024), BANKSY unifies cell typing and tissue domain
   segmentation. *Nature Genetics*.
+- Lebrigand *et al.* (2023), The spatial landscape of gene expression
+  isoforms in tissue sections. *Nucleic Acids Research* 51(8): e47
+  ([link](https://academic.oup.com/nar/article/51/8/e47/7079641)). The
+  section of this workshop comes from this study.
 - [VastDB](https://vastdb.crg.eu): an atlas of alternative splicing
   across tissues and species.
 
@@ -80,8 +84,15 @@ with the instructor in the RStudio session of the workshop container
 ## R / Bioconductor packages used
 
 `SpatialExperiment`, `SingleCellExperiment`, `scrapper`, `scater`,
-`bluster`, `Banksy`, `anndataR`, `ggplot2`, `dplyr`, and this workshop
-package, `SpatialSplicingWorkshop`, which holds the helper functions.
+`bluster`, `Banksy`, `anndataR`, `glmmTMB`, `ggplot2`, `dplyr`,
+`paletteer`, and this workshop package, `SpatialSplicingWorkshop`, which
+holds the helper functions.
+
+The colour palettes come from `paletteer` (Hvitfeldt, 2021), which
+gathers the palettes of many R packages under one interface. To browse
+them and pick one, use the
+[Color Palette Finder](https://r-graph-gallery.com/color-palette-finder.html)
+of the R Graph Gallery.
 
 ## Time outline
 
@@ -92,7 +103,7 @@ package, `SpatialSplicingWorkshop`, which holds the helper functions.
 | A `SpatialExperiment` and spot QC                              | 10 min     |
 | Finding the layers: single-cell style, BANKSY, authors' layers | 20 min     |
 | Splicing counts: from reads per spot to PSI per layer, VastDB  | 15 min     |
-| Layer-specific exons and a permutation control                 | 15 min     |
+| Layer-specific exons: per-spot test and pooled PSI             | 15 min     |
 | Wrap-up and questions                                          | 5 min      |
 | **Total**                                                      | **90 min** |
 
@@ -115,8 +126,9 @@ package, `SpatialSplicingWorkshop`, which holds the helper functions.
   reference annotation.
 - Compute PSI per layer from inclusion and exclusion reads, with a
   coverage filter, and look the exons up in VastDB.
-- Find layer-specific exons and estimate how many would appear by
-  chance.
+- Test whether the inclusion of an exon changes between layers, using
+  the PSI of every spot.
+- Find layer-specific exons from the PSI pooled per layer.
 
 # Introduction: splicing, Visium and long reads
 
@@ -191,6 +203,7 @@ library(SpatialExperiment)
 library(ggplot2)
 library(dplyr)
 library(patchwork)
+library(paletteer)
 theme_set(theme_bw(base_size = 11))
 
 sample_id <- "MOB1_spatial"
@@ -362,10 +375,46 @@ plot(imgRaster(spe))
 
 ## Quality control per spot
 
-We compute the reads per spot, the genes detected and the share of
-mitochondrial reads with `scrapper`.
+The spots of a Visium slide sit on a hexagonal grid: `array_col` counts
+half spots along a row, and two rows are $\sqrt{3}$ of those units apart.
+We draw the spots on that grid with a small function:
 
-```{r spot-qc, fig.width = 10, fig.height = 4}
+```{r plot-spots}
+plotSpots <- function(data, color, size = 1.5, title = NULL) {
+    ggplot(as.data.frame(data),
+           aes(x = array_col, y = -array_row, color = .data[[color]])) +
+        geom_point(shape = 16, size = size) +
+        coord_fixed(ratio = sqrt(3)) +
+        labs(title = title) +
+        theme_void(base_size = 10)
+}
+```
+
+Which spots lie under the tissue? To check it, we draw the spots on the
+image itself. The coordinates of the spots are in pixels of the
+full-resolution image, so we multiply them by the scale factor of the
+low-resolution image we stored.
+
+```{r in-tissue-image, fig.width = 7, fig.height = 7}
+img <- imgRaster(spe)
+xy <- spatialCoords(spe) * scaleFactors(spe)
+on_image <- data.frame(x = xy[, 1], y = xy[, 2], in_tissue = spe$in_tissue)
+
+ggplot(on_image, aes(x = x, y = -y, color = in_tissue)) +
+    annotation_raster(img, xmin = 0, xmax = ncol(img),
+                      ymin = -nrow(img), ymax = 0) +
+    geom_point(size = 1.2, alpha = 0.4) +
+    scale_color_manual(values = c(`TRUE` = "#0072B2", `FALSE` = "grey60"),
+                       name = "Under the tissue") +
+    coord_fixed(xlim = c(0, ncol(img)), ylim = c(-nrow(img), 0)) +
+    theme_void()
+```
+
+We compute the reads per spot, the genes detected and the share of
+mitochondrial reads with `scrapper`, and draw them on every spot of the
+slide, under the tissue or not.
+
+```{r spot-qc, fig.width = 10, fig.height = 4.5}
 mt_genes <- rownames(spe)[grepl("^mt-", rowData(spe)$Symbol)]
 spe <- scrapper::quickRnaQc.se(spe, subsets = list(Mt = mt_genes),
                                assay.type = "counts")
@@ -375,9 +424,7 @@ clip <- function(x) pmin(pmax(x, quantile(x, 0.05)), quantile(x, 0.95))
 spot_df <- as.data.frame(colData(spe)) %>%
     mutate(Genes = clip(detected), Reads = clip(sum))
 
-plotSpots(spot_df, "in_tissue", title = "Under the tissue") +
-    scale_color_manual(values = c(`TRUE` = "grey25", `FALSE` = "grey80")) +
-    plotSpots(spot_df, "Genes", title = "Genes detected") +
+plotSpots(spot_df, "Genes", title = "Genes detected") +
     scale_color_viridis_c() +
     plotSpots(spot_df, "Reads", title = "Reads") +
     scale_color_viridis_c()
@@ -392,7 +439,7 @@ tissue that have reads, normalise, and reduce the dimensions.
 table(in_tissue = spe$in_tissue, with_reads = spe$sum > 0)
 spe <- spe[, spe$in_tissue & spe$sum > 0]
 spe <- scrapper::normalizeRnaCounts.se(spe)
-spe <- scrapper::chooseRnaHvgs.se(spe,top = 1000)
+spe <- scrapper::chooseRnaHvgs.se(spe, top = 1000)
 spe <- scrapper::runPca.se(spe, features = rowData(spe)$hvg, number = 50)
 ```
 
@@ -413,21 +460,25 @@ set.seed(2026)
 spe <- scater::runUMAP(spe, dimred = "PCA")
 spe$sc_cluster <- bluster::clusterRows(
     reducedDim(spe, "PCA"),
-    bluster::SNNGraphParam(k = 20, cluster.fun = "louvain",cluster.args = list("resolution"=1.3)))
+    bluster::SNNGraphParam(k = 20, cluster.fun = "louvain",
+                           cluster.args = list(resolution = 1.3)))
 table(spe$sc_cluster)
 ```
 
 ```{r sc-style-plots, fig.width = 10, fig.height = 4.5}
-library(paletteer)
+## A palette from paletteer, stretched to the number of clusters.
+sc_cols <- as.character(paletteer_d("LaCroixColoR::Mango",
+                                    n = length(unique(spe$sc_cluster)),
+                                    type = "continuous"))
 umap_df <- data.frame(reducedDim(spe, "UMAP"), cluster = spe$sc_cluster)
 p_umap <- ggplot(umap_df, aes(x = UMAP1, y = UMAP2, color = cluster)) +
     geom_point(size = 0.6) +
     labs(title = "UMAP: spots as cells") +
-    scale_color_paletteer_d("LaCroixColoR::Mango")+
+    scale_color_manual(values = sc_cols) +
     guides(color = guide_legend(override.aes = list(size = 3)))
 p_tissue <- plotSpots(as.data.frame(colData(spe)), "sc_cluster", size = 2,
                       title = "The same clusters on the tissue") +
-    scale_color_paletteer_d("LaCroixColoR::Mango")+
+    scale_color_manual(values = sc_cols) +
     labs(color = "cluster")
 p_umap + p_tissue
 ```
@@ -475,12 +526,15 @@ table(spe$banksy)
 ```
 
 ```{r banksy-plot, fig.width = 10, fig.height = 4.5}
+banksy_cols <- as.character(paletteer_d("LaCroixColoR::PassionFruit",
+                                        n = length(unique(spe$banksy)),
+                                        type = "continuous"))
 plotSpots(as.data.frame(colData(spe)), "sc_cluster", size = 2,
-          title = "Single-cell style") + labs(color = "cluster") +
-          scale_color_paletteer_d("LaCroixColoR::Mango")+
-plotSpots(as.data.frame(colData(spe)), "banksy", size = 2,
-              title = "BANKSY (lambda = 0.1)") + labs(color = "domain")+
-        scale_color_paletteer_d("LaCroixColoR::PassionFruit")
+          title = "Single-cell style") +
+    scale_color_manual(values = sc_cols) + labs(color = "cluster") +
+    plotSpots(as.data.frame(colData(spe)), "banksy", size = 2,
+              title = "BANKSY (lambda = 0.1)") +
+    scale_color_manual(values = banksy_cols) + labs(color = "domain")
 ```
 
 ## The authors' annotation
@@ -496,7 +550,12 @@ layer_order <- c("Granule Cell Layer (GCL+RMS)", "Mitral Cell Layer (MCL)",
 spe$Layer <- factor(layers$layer[match(spe$barcode, layers$barcode)],
                     levels = layer_order)
 table(spe$Layer, useNA = "ifany")
-layer_cols <- layerColors(levels(spe$Layer))
+## One colour per layer, set by hand (try others from the Color Palette Finder).
+layer_cols <- c("Granule Cell Layer (GCL+RMS)" = "#C70E7B",
+                "Mitral Cell Layer (MCL)"      = "#FC6882",
+                "Outer plexiform Layer (EPL)"  = "#007BC3",
+                "Glomerular Layer (GL)"        = "#54BCD1",
+                "Olfactory Nerve Layer (ONL)"  = "#EF7C12")
 ```
 
 ```{r layers-plot, fig.width = 5, fig.height = 4.5}
@@ -544,9 +603,10 @@ head(as.data.frame(rowData(sce_as)))
 ```
 
 Each row is an exon of the annotation; each assay counts the reads of
-one kind (see `?pseudobulkPSI`). Long reads often cross both junctions
-of an exon, so `incl_both` lets us count those reads once.
+one kind (see `?calcPSI`). Long reads often cross both junctions of an
+exon, so `incl_both` lets us count those reads once.
 
+How many reads does an exon get in a single spot?
 
 ```{r per-spot-coverage, fig.width = 5, fig.height = 3.5}
 reads_per_exon_spot <- assay(sce_as, "incl_acceptor") + assay(sce_as, "incl_donor") -
@@ -556,199 +616,260 @@ nz <- reads_per_exon_spot[reads_per_exon_spot > 0]
 tibble(Reads = pmin(as.numeric(nz), 10)) %>%
     ggplot(aes(x = factor(Reads))) +
     geom_bar(fill = "grey40") +
-    labs(x = "Reads per exon in a spot (10 is acctually >=10)",
-         y = "Exons in spot")
-```
-Events quantified per spot
-```{r}
-spots <- tibble(barcode=colnames(reads_per_exon_spot),
-                array_col=sce_as$array_col,array_row=sce_as$array_row,
-                Layer=sce_as$Layer)
-spots$events<-colSums2(reads_per_exon_spot>10,na.rm = T)
-
-ggplot(spots,aes(x = events)) +
-    geom_density() 
-
-
-
-spots %>% mutate(events=ifelse(events>5000,5000,events))%>%
-ggplot( aes(x=array_col, y=-array_row))+
-    geom_point(shape=16, aes(color=events), size=1.5)+
-    scale_color_gradientn(colors =paletteer_d("LaCroixColoR::Orange",direction = -1),
-                          limits = c(0,5000),na.value = "gray90", name="Events Quantified")+
-    coord_fixed(ratio = sqrt(3)) + 
-    theme_void()
-
+    labs(x = "Reads per exon in a spot (10 means 10 or more)",
+         y = "Exon x spot pairs")
 ```
 
+We call an exon *quantified* in a spot when it has at least 10 reads
+there. How many exons does each spot quantify, and where are the spots
+that quantify the most?
 
+```{r events-per-spot, fig.width = 10, fig.height = 4.5}
+spot_events <- as.data.frame(colData(sce_as)) %>%
+    mutate(events = Matrix::colSums(reads_per_exon_spot >= 10))
+
+p_density <- ggplot(spot_events, aes(x = events)) +
+    geom_density() +
+    labs(x = "Exons quantified per spot")
+p_map <- spot_events %>%
+    mutate(events = pmin(events, 5000)) %>%
+    plotSpots("events", title = "Exons quantified (5000 means 5000 or more)") +
+    scale_color_gradientn(
+        colors = paletteer_d("LaCroixColoR::Orange", direction = -1),
+        limits = c(0, 5000), name = "Exons")
+p_density + p_map
+```
 
 ## PSI per spot
 
-### Parenthesis on the class Matrix and the TsparseMatrix
-Needs explanation of what is happening in the code and add a small example of the triples and sparse matrix 
+### A parenthesis: sparse matrices
 
+Most exons have no reads in most spots, so the counts are stored as a
+*sparse* matrix (package `Matrix`), which keeps only the cells that are
+not zero. The usual class, `dgCMatrix`, stores them column by column,
+which is compact but hard to read. A `TsparseMatrix` stores them as
+*triplets*: the row (`i`), the column (`j`) and the value (`x`) of each
+cell that is not zero. Both `i` and `j` start at 0. A small example:
 
-```{r}
+```{r sparse-toy}
 library(Matrix)
+toy <- sparseMatrix(i = c(1, 3, 2), j = c(1, 1, 3), x = c(12, 4, 30),
+                    dims = c(3, 3),
+                    dimnames = list(paste0("exon", 1:3), paste0("spot", 1:3)))
+toy
+toy_t <- as(toy, "TsparseMatrix")
+data.frame(i = toy_t@i, j = toy_t@j, x = toy_t@x)
+```
 
-minReads<-10
+With the triplets of our reads matrix we can keep the exon x spot pairs
+with at least 10 reads, and compute their PSI without ever building the
+full (exons x spots) matrix.
+
+```{r psi-per-spot}
+min_reads <- 10
 tsparse_reads <- as(reads_per_exon_spot, "TsparseMatrix")
-head(rownames(tsparse_reads))
-head(colnames(tsparse_reads))
 
-keep<-tsparse_reads@x >= minReads
-i <- tsparse_reads@i[keep] + 1          # @i y @j empiezan en 0
+keep <- tsparse_reads@x >= min_reads
+i <- tsparse_reads@i[keep] + 1     # @i and @j start at 0
 j <- tsparse_reads@j[keep] + 1
 n_reads <- tsparse_reads@x[keep]
 
-
-incl_per_exon_spot<-(assay(sce_as, "incl_acceptor") + assay(sce_as, "incl_donor") -
-    assay(sce_as, "incl_both"))
-head(cbind(i, j))
+incl_per_exon_spot <- assay(sce_as, "incl_acceptor") + assay(sce_as, "incl_donor") -
+    assay(sce_as, "incl_both")
+## A two-column matrix of (row, column) picks those cells of a matrix.
 n_incl <- incl_per_exon_spot[cbind(i, j)]
 
-
 psi_tbl <- tibble(
-  ID      = rownames(tsparse_reads)[i],
-  barcode = colnames(tsparse_reads)[j],
-  n_reads = n_reads,
-  n_incl  = n_incl,
-  PSI     = n_incl / n_reads
-)
-
+    ID      = rownames(tsparse_reads)[i],
+    barcode = colnames(tsparse_reads)[j],
+    n_reads = n_reads,
+    n_incl  = n_incl,
+    PSI     = n_incl / n_reads)
+psi_tbl
 ```
 
-Definition of cryptic and consititutve
+`calcPSI()` of this package does the same, and also returns the reads of
+each kind and a coverage class. By default it computes one PSI per spot:
 
-```{r}
-summaryBCpsi<-psi_tbl %>% left_join(layers,by=c("barcode")) %>% 
-  group_by(layer, ID) %>% 
-  reframe(N=n(), mPSI=mean(PSI),sdPSI=sd(PSI), maxPSI=max(PSI),
-          minPSI=min(PSI), Ncryp=sum(PSI<0.1), Ncons=sum(PSI>0.9),
-          Pcons=Ncons/N, Pcryp=Ncryp/N,
-          class=case_when(.default = "AS",
-                          Pcons>0.5 & mPSI > 0.9 ~ "Constitutive", 
-                          Pcryp>0.5 & mPSI < 0.1 ~ "Cryptic")) 
+```{r calc-psi-spot}
+psi_spot <- calcPSI(sce_as)
+psi_spot
+nrow(psi_spot) == nrow(psi_tbl)
+```
 
+### Constitutive, cryptic and alternative exons
+
+A single spot gives a noisy PSI: with 10 reads, one read more or less
+moves it by 10 points. We therefore look at all the spots of a layer
+together. In each layer, we call an exon
+
+- **constitutive** when its PSI is above 0.9 in more than half of the
+  spots and its mean PSI is above 0.9: it is (almost) always included;
+- **cryptic** when its PSI is below 0.1 in more than half of the spots
+  and its mean PSI is below 0.1: it is (almost) always skipped;
+- **alternative (AS)** otherwise.
+
+```{r classes-per-spot}
+summaryBCpsi <- psi_tbl %>%
+    left_join(layers, by = "barcode") %>%
+    group_by(layer, ID) %>%
+    reframe(N = n(), mPSI = mean(PSI), sdPSI = sd(PSI),
+            maxPSI = max(PSI), minPSI = min(PSI),
+            Ncryp = sum(PSI < 0.1), Ncons = sum(PSI > 0.9),
+            Pcons = Ncons / N, Pcryp = Ncryp / N,
+            class = case_when(Pcons > 0.5 & mPSI > 0.9 ~ "Constitutive",
+                              Pcryp > 0.5 & mPSI < 0.1 ~ "Cryptic",
+                              .default = "AS"))
+summaryBCpsi
+```
+
+In how many spots of each layer is each exon quantified?
+
+```{r spots-per-exon, fig.width = 9, fig.height = 5}
 summaryBCpsi %>%
-  mutate(Spots=ifelse(N>10,10,N),layer=factor(layer,layer_order))%>%
-  ggplot(aes(x=Spots))+
-  geom_bar(aes(fill=layer))+
-  labs(y="Event")+
-  facet_wrap(~layer)+
-  scale_fill_manual(values=layer_cols)+
-  theme(legend.position = "none")
-
+    mutate(Spots = pmin(N, 10), layer = factor(layer, layer_order)) %>%
+    ggplot(aes(x = factor(Spots))) +
+    geom_bar(aes(fill = layer)) +
+    labs(x = "Spots where the exon is quantified (10 means 10 or more)",
+         y = "Exons") +
+    facet_wrap(~layer) +
+    scale_fill_manual(values = layer_cols) +
+    theme(legend.position = "none")
 ```
 
-```{r}
+The share of each class among the exons quantified in more than 10 spots
+of a layer:
 
-summaryBCpsi %>% filter(N>10) %>%
-ggplot(aes(x="", fill=class)) +
-  geom_bar(width=1) +
-  coord_polar("y", start=0)+
-  facet_wrap(~layer, scales = "free")
-
+```{r classes-pie, fig.width = 9, fig.height = 5}
+summaryBCpsi %>%
+    filter(N > 10) %>%
+    mutate(layer = factor(layer, layer_order)) %>%
+    ggplot(aes(x = "", fill = class)) +
+    geom_bar(width = 1, position = "fill") +
+    coord_polar("y", start = 0) +
+    scale_fill_manual(values = c(AS = "#CC79A7", Constitutive = "grey40",
+                                 Cryptic = "grey75")) +
+    facet_wrap(~layer) +
+    theme_void()
 ```
 
-```{r}
+To compare layers, an exon must be quantified in enough spots of at
+least two of them:
 
-events4testing<-summaryBCpsi %>% filter(N>10) %>% group_by(ID) %>% reframe(LayersQuantified=n()) 
+```{r layers-per-exon, fig.width = 4, fig.height = 4}
+events4testing <- summaryBCpsi %>%
+    filter(N > 10) %>%
+    group_by(ID) %>%
+    reframe(LayersQuantified = n())
 
-ggplot(events4testing,aes(x=''))+geom_bar(aes(fill=as.factor(LayersQuantified)))
-
+ggplot(events4testing, aes(x = factor(LayersQuantified))) +
+    geom_bar(fill = "grey40") +
+    labs(x = "Layers where the exon is quantified in > 10 spots",
+         y = "Exons")
 ```
 
+## Does the inclusion change between layers?
 
-```{r}
+For each exon quantified in at least 10 spots of two or more layers, and
+not constitutive (or cryptic) in all of them, we model the inclusion
+reads of every spot with a **beta-binomial** regression (`glmmTMB`). A
+binomial model would treat every read as independent; the beta-binomial
+lets the PSI also vary from spot to spot within a layer, which is what
+we see. We compare a model where the PSI depends on the layer with one
+where it does not (a likelihood-ratio test), and correct the p-values
+for the number of exons tested (false discovery rate).
+
+```{r betabinomial, warning = FALSE, message = FALSE}
 library(glmmTMB)
 
 test_exon <- function(d, ...) {
-  fit <- tryCatch({
-    m1 <- glmmTMB(cbind(n_incl, n_reads - n_incl) ~ layer,
-                  family = betabinomial, data = d)
-    m0 <- glmmTMB(cbind(n_incl, n_reads - n_incl) ~ 1,
-                  family = betabinomial, data = d)
-    anova(m0, m1)$`Pr(>Chisq)`[2]
-  }, error = function(e) NA_real_)
+    p <- tryCatch({
+        m1 <- glmmTMB(cbind(n_incl, n_reads - n_incl) ~ layer,
+                      family = betabinomial, data = d)
+        m0 <- glmmTMB(cbind(n_incl, n_reads - n_incl) ~ 1,
+                      family = betabinomial, data = d)
+        anova(m0, m1)$`Pr(>Chisq)`[2]
+    }, error = function(e) NA_real_)
 
-  pb <- d %>%
-    group_by(layer) %>%
-    summarise(psi = sum(n_incl) / sum(n_reads), .groups = "drop")
+    pb <- d %>%
+        group_by(layer) %>%
+        summarise(psi = sum(n_incl) / sum(n_reads), .groups = "drop")
 
-  tibble(p = fit,
-         dPSI = max(pb$psi) - min(pb$psi),
-         layer_max = pb$layer[which.max(pb$psi)],
-         layer_min = pb$layer[which.min(pb$psi)])
+    tibble(p = p,
+           dPSI = max(pb$psi) - min(pb$psi),
+           layer_max = pb$layer[which.max(pb$psi)],
+           layer_min = pb$layer[which.min(pb$psi)])
 }
 
+## Not constitutive in every layer, nor cryptic in every layer.
+evnt2check <- summaryBCpsi %>%
+    filter(ID %in% events4testing$ID) %>%
+    group_by(ID) %>%
+    filter(!all(class == "Constitutive"), !all(class == "Cryptic")) %>%
+    pull(ID) %>%
+    unique()
 
-evnt2check<-summaryBCpsi %>% filter(ID %in%  events4testing$ID) %>% group_by(ID) %>% mutate(Allcons=all(class=="Constitutive"), Allcryp=all(class=="Cryptic")) %>% filter(!Allcons & !Allcryp) %>% .$ID %>% unique()  
-
-
-
-dt<-psi_tbl %>% filter(ID %in%  evnt2check) %>%
-  left_join(layers, by="barcode")
-
+dt <- psi_tbl %>%
+    filter(ID %in% evnt2check) %>%
+    left_join(layers, by = "barcode")
 
 res <- dt %>%
-  group_by(ID,layer) %>%
-  mutate(N=n()) %>% filter(N>=10) %>%
-  group_by(ID) %>% filter(length(unique(layer))>=2)%>%
-  group_modify(test_exon) %>%
-  ungroup() %>%
-  mutate(padj = p.adjust(p, "fdr"))
-
+    group_by(ID, layer) %>%
+    filter(n() >= 10) %>%
+    group_by(ID) %>%
+    filter(n_distinct(layer) >= 2) %>%
+    group_modify(test_exon) %>%
+    ungroup() %>%
+    mutate(padj = p.adjust(p, "fdr"))
 
 res %>% arrange(padj)
-
 ```
 
+## An example: *Myl6*
 
+The myosin light chain *Myl6* has an alternative exon,
+`Myl6:chr10:128491720-128491764`. Its PSI in each spot, by layer and on
+the tissue:
 
-```{r}
-#evnt2check<-c("Snap25:chr2:136770057-136770174","Snap25:chr2:136769743-136769860")
-evnt2check<-"Myl6:chr10:128491720-128491764"
+```{r myl6, fig.width = 10, fig.height = 4.5}
+example_id <- "Myl6:chr10:128491720-128491764"
 
+p_box <- psi_tbl %>%
+    filter(ID == example_id) %>%
+    left_join(layers, by = "barcode") %>%
+    mutate(layer = factor(layer, levels = layer_order)) %>%
+    ggplot(aes(x = layer, y = PSI)) +
+    geom_boxplot(aes(fill = layer), outlier.shape = NA) +
+    geom_jitter(aes(color = PSI), width = 0.25, height = 0) +
+    ylim(c(0, 1)) +
+    scale_fill_manual(values = layer_cols) +
+    scale_color_gradientn(colors = paletteer_d("LaCroixColoR::Orange", direction = -1),
+                          limits = c(0, 1)) +
+    labs(title = example_id) +
+    theme(legend.position = "none", axis.title.x = element_blank(),
+          axis.text.x = element_text(angle = 30, hjust = 1))
 
-A<-psi_tbl %>% filter(ID %in%  evnt2check) %>%
-  left_join(layers, by="barcode") %>%
-  mutate(layer=factor(layer,level=layer_order)) %>% 
-  ggplot(aes(x=layer, y=PSI))+
-  geom_boxplot(aes(fill=layer))+
-  geom_jitter(width = 0.25,height = 0, aes(color=PSI))+ylim(c(0,1))+
-  scale_fill_manual(values=layer_cols)+
-  scale_color_gradientn(colors =paletteer_d("LaCroixColoR::Orange",direction = -1),limits = c(0,1) )+
-  facet_grid(~ID)+
-  theme(legend.position = "none", axis.text.x = element_text(angle = 30, hjust = 1), axis.title.x = element_blank())
+spot_psi <- as.data.frame(colData(sce_as))
+per_spot <- perSpotPSI(sce_as, example_id)
+spot_psi$PSI <- per_spot$PSI[match(rownames(spot_psi), per_spot$spot)]
+p_tissue <- plotSpots(spot_psi, "PSI", title = "PSI per spot") +
+    scale_color_gradientn(colors = paletteer_d("LaCroixColoR::Orange", direction = -1),
+                          limits = c(0, 1), na.value = "grey90")
+p_box + p_tissue
 
-
-pspsi<-perSpotPSI(sce_as,evnt2check)
-
-
-spots <- tibble(barcode=sce_as$barcode,
-                array_col=sce_as$array_col,array_row=sce_as$array_row,
-                Layer=sce_as$Layer)
-pspsi<-perSpotPSI(sce_as,evnt2check)
-spots$PSI <- pspsi$PSI[match(spots$barcode, pspsi$spot)]
-B<-ggplot(spots, aes(x=array_col, y=-array_row))+
-    geom_point(shape=16, aes(color=PSI), size=1.5)+
-    scale_color_gradientn(colors =paletteer_d("LaCroixColoR::Orange",direction = -1),
-                          limits = c(0,1),na.value = "gray90" )+
-    coord_fixed(ratio = sqrt(3)) + 
-    theme_void()
-
-
-
-A+B
+filter(res, ID == example_id)
 ```
 
-Almost every exon has zero or one read in a spot: a PSI of 0 or 1 that
-says little. We therefore pool the reads of all the spots in a layer.
+# The exons in VastDB
 
+[VastDB](https://vastdb.crg.eu) collects the alternative splicing events
+of several species, with their PSI across many tissues and developmental
+stages, their conservation and their predicted impact on the protein.
+Each event has an identifier such as `MmuEX0021891` (*Mmu*: mouse, *EX*:
+exon) and a page with all that information, for example
+<https://vastdb.crg.eu/event/MmuEX0021891@mm10>.
 
-### Matching our exons to VastDB by their coordinates
+## Matching our exons to VastDB by their coordinates
 
 The exons of LiteraC and the events of VastDB come from different
 annotations, so we match them by position: same chromosome, same start
@@ -788,45 +909,42 @@ and joins the two tables on chromosome, start and end.
 exon_ann <- matchVastDB(rowData(sce_as), vastdb)
 exon_ann %>%
     filter(!is.na(EVENT)) %>%
-    select(event, GENE_NAME, CHROM, STARTS, ENDS, EVENT, COORD_o, LE_o) %>%
+    select(ID, GENE_NAME, CHROM, STARTS, ENDS, EVENT, COORD_o, LE_o) %>%
     head()
 
 ## How many of our exons have a VastDB event?
 exon_ann %>%
-    summarise(exons = n_distinct(event),
-              with_vastdb = n_distinct(event[!is.na(EVENT)]))
+    summarise(exons = n_distinct(ID),
+              with_vastdb = n_distinct(ID[!is.na(EVENT)]))
 
 vastdb_hits <- exon_ann %>%
     filter(!is.na(EVENT)) %>%
-    distinct(event, EVENT, LE_o)
+    distinct(ID, EVENT, LE_o)
 vastdb_url <- function(id) paste0("https://vastdb.crg.eu/event/", id, "@mm10")
 ```
 
-Let us look at `Ap3s1:chr18:46783759-46783799` in our section: its PSI in each layer and
-in the spots that have reads on it.
+Which VastDB event is our *Myl6* exon?
 
-```{r vastdb-example, fig.width = 10, fig.height = 4.5}
-example <- filter(vastdb_hits, event == evnt2check)
+```{r vastdb-example}
+example <- filter(vastdb_hits, ID == example_id)
 example
+vastdb_url(example$EVENT)
 ```
 
 Open [its VastDB page](https://vastdb.crg.eu/event/MmuEX0002697@mm10)
 and compare: in which tissues is it included, and does that agree with
 the layers where we see it included?
 
+# PSI per layer
 
+Single spots are noisy, and many exons are quantified in only a few of
+them. Adding up the reads of all the spots of a layer gives one precise
+PSI per exon and layer: `calcPSI()` with `group = "Layer"` sums the
+reads of each layer, computes the PSI and a coverage class
+(`?coverageScore`), and drops exons with fewer than 10 reads.
 
-
-
-
-## PSI per layer
-
-`pseudobulkPSI()` adds up the reads of each layer, computes the PSI and
-a coverage class (`?coverageScore`) and drops exons with fewer than 10
-reads.
-
-```{r pseudobulk}
-psi_layer <- pseudobulkPSI(sce_as, group = "Layer")
+```{r psi-layer}
+psi_layer <- calcPSI(sce_as, group = "Layer")
 psi_layer
 ```
 
@@ -843,41 +961,34 @@ Most exons are always included (`Cons`, PSI \> 0.9) or almost never
 (`Cryp`, PSI \< 0.1). The interesting ones are alternative (`AS`) in at
 least some layers.
 
-## The exons in VastDB
-
-[VastDB](https://vastdb.crg.eu) collects the alternative splicing events
-of several species, with their PSI across many tissues and developmental
-stages, their conservation and their predicted impact on the protein.
-Each event has an identifier such as `MmuEX0021891` (*Mmu*: mouse, *EX*:
-exon) and a page with all that information, for example
-[https://vastdb.crg.eu/event/MmuEX0021891\@mm10](https://vastdb.crg.eu/event/MmuEX0021891@mm10){.uri}.
-
-
 # Layer-specific exons
 
 `getGroupSpecificEvents()` compares each layer with all the others. An
 exon is specific when its PSI differs from the mean of the other layers
-by at least 25 points (`min_dPSI = 0.25`) **and** lies outside the range
-of all the other layers by at least 15 points (`min_range = 0.15`). We
-ask for the exon to be quantified in at least three other layers.
+by at least 20 points (`min_dPSI = 0.20`) **and** lies outside the range
+of all the other layers by at least 10 points (`min_range = 0.10`). We
+ask for the exon to be quantified in at least three other layers. We
+add the adjusted p-value of the beta-binomial test of the spots
+(`padj`, `NA` when the exon was not tested).
 
 ```{r specific}
 specific <- getGroupSpecificEvents(
-    psi_layer, group_col = "group", sample_col = "group", event_col = "event",
+    psi_layer, group_col = "group", sample_col = "group", event_col = "ID",
     min_replicates = 1, min_replicates_other = 3,
     min_dPSI = 0.20, min_range = 0.10)
 
 specific <- specific %>%
-    left_join(vastdb_hits, by = "event") %>%
+    left_join(vastdb_hits, by = "ID") %>%
+    left_join(select(res, ID, padj), by = "ID") %>%
     mutate(VastDB = ifelse(is.na(EVENT), NA, vastdb_url(EVENT)))
 specific %>%
     arrange(dplyr::desc(RangeGap)) %>%
-    select(event, EnrichedGrp, Mean.PSI, Mean.PSI_Other, dPSI, TotReads, EVENT)
+    select(ID, EnrichedGrp, Mean.PSI, Mean.PSI_Other, dPSI, TotReads, padj, EVENT)
 ```
 
 ```{r specific-counts, fig.width = 5, fig.height = 3.5}
 specific %>%
-    distinct(event, EnrichedGrp, dPSI) %>%
+    distinct(ID, EnrichedGrp, dPSI) %>%
     mutate(Direction = ifelse(dPSI > 0, "More included", "More skipped")) %>%
     ggplot(aes(x = EnrichedGrp, fill = Direction)) +
     geom_bar() +
@@ -888,23 +999,25 @@ specific %>%
 ```
 
 
-Lets find a nice example, like https://vastdb.crg.eu/event/MmuEX0021891@mm10
-
-
 ## A closer look
+
+We take the most specific exon with enough reads, preferring one that is
+in VastDB, and draw its PSI per layer and per spot with `plotEvent()`.
 
 ```{r top-event, fig.width = 10, fig.height = 4.5}
 top <- specific %>%
     filter(TotReads >= 50, TotReads_Other >= 100) %>%
+    arrange(is.na(EVENT)) %>%
+    filter(is.na(EVENT) == is.na(EVENT[1])) %>%
     arrange(dplyr::desc(RangeGap)) %>%
     slice_head(n = 1)
 if (!nrow(top)) top <- slice_max(specific, RangeGap, n = 1, with_ties = FALSE)
 top$VastDB
-plotEvent(psi_layer, sce_as, top$event, colors = layer_cols)
+plotEvent(psi_layer, sce_as, top$ID, colors = layer_cols)
 ```
 
 > **Exercise 3.** Look at the exons of *Grin1*, *Tsen2* or *Cd47* in
-> `specific` (hint: `filter(specific, grepl("^Grin1:", event))`). In
+> `specific` (hint: `filter(specific, grepl("^Grin1:", ID))`). In
 > which layer are they different, are they more included or skipped
 > there, and what does VastDB say about them?
 

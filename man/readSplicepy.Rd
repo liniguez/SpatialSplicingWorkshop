@@ -23,6 +23,6 @@ The \code{rowData} column names are upper case (\code{CHROM}, \code{STARTS}, \co
 \description{
 Reads \verb{results/splicepy/<id>.rawbc.h5ad}, which holds, for every exon and
 every barcode, the reads that include the exon (\code{incl_acceptor},
-\code{incl_donor}, \code{incl_both}) or skip it (\code{excl}). See \code{\link[=pseudobulkPSI]{pseudobulkPSI()}} for
+\code{incl_donor}, \code{incl_both}) or skip it (\code{excl}). See \code{\link[=calcPSI]{calcPSI()}} for
 what each layer counts.
 }

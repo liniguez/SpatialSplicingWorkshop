@@ -32,7 +32,7 @@
 #'   with columns `EVENT`, `COORD_o`, `LE_o` and `FULL_CO`: a path or URL, or
 #'   the table already read.
 #'
-#' @return `exons` as a tibble with an `event` column (its row names) and the
+#' @return `exons` as a tibble with an `ID` column (its row names) and the
 #'   VastDB columns `EVENT`, `COORD_o`, `LE_o` and `FULL_CO` (`NA` without a
 #'   match). Columns of `exons` with those names are replaced. An exon can
 #'   match more than one VastDB event, and then has one row per event.
@@ -73,17 +73,17 @@ matchVastDB <- function(exons, vastdb) {
     v_coords$CHR <- vast$CHR[match(v_coords$id, vast$EVENT)]
 
     e_coords <- dplyr::inner_join(
-        .expandPlus(ex$STARTS, ex$event, "START"),
-        .expandPlus(ex$ENDS, ex$event, "END"),
+        .expandPlus(ex$STARTS, ex$ID, "START"),
+        .expandPlus(ex$ENDS, ex$ID, "END"),
         by = "id", relationship = "many-to-many")
-    e_coords$CHR <- ex$CHROM[match(e_coords$id, ex$event)]
+    e_coords$CHR <- ex$CHROM[match(e_coords$id, ex$ID)]
 
     hits <- dplyr::inner_join(e_coords, v_coords, by = c("CHR", "START", "END"),
                               suffix = c("", ".vast"),
                               relationship = "many-to-many")
-    hits <- unique(data.frame(event = hits$id, EVENT = hits$id.vast))
+    hits <- unique(data.frame(ID = hits$id, EVENT = hits$id.vast))
     hits <- dplyr::left_join(hits, unique(vast[, keep]), by = "EVENT")
-    dplyr::left_join(ex, hits, by = "event", relationship = "one-to-many")
+    dplyr::left_join(ex, hits, by = "ID", relationship = "one-to-many")
 }
 
 ## The columns of a VastDB event table that matchVastDB() needs.

@@ -29,15 +29,13 @@ reference:
   - title: LiteraC splicing counts
     contents:
       - readSplicepy
-  - title: Splicing per group of spots
+  - title: PSI per spot or group of spots
     contents:
-      - pseudobulkPSI
+      - calcPSI
       - perSpotPSI
       - coverageScore
       - getGroupSpecificEvents
       - matchVastDB
   - title: Plotting
     contents:
-      - plotSpots
       - plotEvent
-      - layerColors

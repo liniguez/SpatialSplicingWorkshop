@@ -7,7 +7,7 @@
 #' * the PSI values of the group and of the others do not overlap: the gap
 #'   between the two ranges is at least `min_range`.
 #'
-#' With pseudobulk data (one PSI per layer, see [pseudobulkPSI()]) each group
+#' With pseudobulk data (one PSI per layer, see [calcPSI()]) each group
 #' has a single value, so set `sample_col` to the group column and
 #' `min_replicates = 1`. With replicates (several samples per group) give the
 #' sample column in `sample_col`; each sample must belong to a single group.
@@ -43,7 +43,7 @@
 #' getGroupSpecificEvents(psi, group_col = "layer", sample_col = "layer",
 #'                        event_col = "event", min_replicates = 1)
 getGroupSpecificEvents <- function(psiTable, group_col, sample_col = group_col,
-                                   event_col = "event", min_groups = 2,
+                                   event_col = "ID", min_groups = 2,
                                    min_replicates = 2,
                                    min_replicates_other = min_replicates,
                                    min_dPSI = 0.25, min_range = 0.15) {

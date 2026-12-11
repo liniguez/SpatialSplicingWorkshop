@@ -60,8 +60,8 @@ environment variable `SPATIALSPLICING_DATA` to its folder.
 * `R/`: helper functions — one reader per LiteraC QC table
   (`readReadFunnel()`, `readReadLengths()`, `readFeatureStats()`,
   `readIntronsPerRead()`, `readSaturation()`), the splicing counts
-  (`readSplicepy()`), PSI per group of spots (`pseudobulkPSI()`,
+  (`readSplicepy()`), PSI per spot or group of spots (`calcPSI()`,
   `coverageScore()`), layer-specific exons (`getGroupSpecificEvents()`),
-  VastDB annotation (`matchVastDB()`) and plots (`plotSpots()`, `plotEvent()`).
+  VastDB annotation (`matchVastDB()`) and a plot of one exon (`plotEvent()`).
 * `inst/scripts/make_data.R`: how the workshop data was built from a LiteraC
   run.

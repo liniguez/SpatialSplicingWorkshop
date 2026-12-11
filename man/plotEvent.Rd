@@ -7,14 +7,14 @@
 plotEvent(psi_table, sce, event, colors = NULL, title = event)
 }
 \arguments{
-\item{psi_table}{Output of \code{\link[=pseudobulkPSI]{pseudobulkPSI()}}.}
+\item{psi_table}{Output of \code{\link[=calcPSI]{calcPSI()}} with a \code{group}.}
 
-\item{sce}{The splicing object given to \code{\link[=pseudobulkPSI]{pseudobulkPSI()}}; its \code{colData}
+\item{sce}{The splicing object given to \code{\link[=calcPSI]{calcPSI()}}; its \code{colData}
 needs \code{array_row} and \code{array_col}.}
 
 \item{event}{Row name of the exon.}
 
-\item{colors}{Named colours of the groups (see \code{\link[=layerColors]{layerColors()}}).}
+\item{colors}{Named colours of the groups.}
 
 \item{title}{Plot title; defaults to \code{event}.}
 }
