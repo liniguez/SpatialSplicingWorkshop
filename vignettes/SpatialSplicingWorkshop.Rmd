@@ -415,7 +415,7 @@ ggplot(on_image, aes(x = x, y = -y, color = in_tissue)) +
     annotation_raster(img, xmin = 0, xmax = ncol(img),
                       ymin = -nrow(img), ymax = 0) +
     geom_point(size = 1.2, alpha = 0.4) +
-    scale_color_manual(values = c(`TRUE` = "#0072B2", `FALSE` = "grey60"),
+    scale_color_manual(values = c(`TRUE` = "firebrick1", `FALSE` = "grey60"),
                        name = "Under the tissue") +
     coord_fixed(xlim = c(0, ncol(img)), ylim = c(-nrow(img), 0)) +
     theme_void()
@@ -478,7 +478,7 @@ table(spe$sc_cluster)
 
 ```{r sc-style-plots, fig.width = 10, fig.height = 4.5}
 ## A palette from paletteer, stretched to the number of clusters.
-sc_cols <- as.character(paletteer_d("LaCroixColoR::Mango",
+sc_cols <- as.character(paletteer_d("PrettyCols::Bright",
                                     n = length(unique(spe$sc_cluster)),
                                     type = "continuous"))
 umap_df <- data.frame(reducedDim(spe, "UMAP"), cluster = spe$sc_cluster)
@@ -517,7 +517,7 @@ Three choices matter here:
 - **The genes.** As for the PCA, we keep only the highly variable genes.
 - **`lambda`.** The layers of the olfactory bulb are only a few spots
   wide, so a small weight on the neighbourhood works best here; the
-  BANKSY default for domains (`lambda = 0.8`) blurs the thin layers
+  BANKSY `lambda = 0.1` that blurs the thin layers
   together (see Exercise 2).
 
 ```{r banksy}
@@ -544,7 +544,7 @@ plotSpots(as.data.frame(colData(spe)), "sc_cluster", size = 2,
           title = "Single-cell style") +
     scale_color_manual(values = sc_cols) + labs(color = "cluster") +
     plotSpots(as.data.frame(colData(spe)), "banksy", size = 2,
-              title = "BANKSY (lambda = 0.1)") +
+              title = "BANKSY") +
     scale_color_manual(values = banksy_cols) + labs(color = "domain")
 ```
 
@@ -591,13 +591,17 @@ table(BANKSY = spe$banksy, Layer = spe$Layer)
 
 From here on we group the spots by the authors' layers.
 
-> **Exercise 2.** Plot the expression of a layer marker on the tissue,
-> for example *Nrgn*, *Apoe* or *Cox8a*. Hint:
-> `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
+> **Exercise 2.** Get layer markers based on any clustering and plot the expression o
+> some layer marker on the tissue.
+> Hint:
+>  `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
 > `logcounts(spe)[id, ]` as a column of `as.data.frame(colData(spe))`
-> and use `plotSpots()`. Run BANKSY again with `lambda = 0.8` (re-run
-> `runBanksyPCA()` and use `dimred = "PCA_M1_lam0.8"`): what happens to
+> and use `plotSpots()`.
+> Try other parameters for clustering using BANKSY or regular methods. Try changing variable genes, 
+> lambda, number of neighbors, resolution: what happens to
 > the thin layers, and to the ARI?
+
+
 
 # Splicing counts per spot
 
@@ -773,10 +777,11 @@ events4testing <- summaryBCpsi %>%
     group_by(ID) %>%
     reframe(LayersQuantified = n())
 
-ggplot(events4testing, aes(x = factor(LayersQuantified))) +
-    geom_bar(fill = "grey40") +
-    labs(x = "Layers where the exon is quantified in > 10 spots",
-         y = "Exons")
+ggplot(events4testing, aes(x = "")) +
+    geom_bar(aes(fill=factor(LayersQuantified))) +
+    scale_fill_paletteer_d("PNWColors::Sunset2", name="Layers")+
+    labs(y = "Exons")+
+  theme(axis.title.x = element_blank())
 ```
 
 ## Does the inclusion change between layers?
@@ -993,7 +998,7 @@ specific <- specific %>%
     left_join(select(res, ID, padj), by = "ID") %>%
     mutate(VastDB = ifelse(is.na(EVENT), NA, vastdb_url(EVENT)))
 specific %>%
-    arrange(dplyr::desc(RangeGap)) %>%
+    arrange(desc(RangeGap)) %>%
     select(ID, EnrichedGrp, Mean.PSI, Mean.PSI_Other, dPSI, TotReads, padj, EVENT)
 ```
 
@@ -1015,16 +1020,21 @@ specific %>%
 We take the most specific exon with enough reads, preferring one that is
 in VastDB, and draw its PSI per layer and per spot with `plotEvent()`.
 
-```{r top-event, fig.width = 10, fig.height = 4.5}
+```{r top-event,}
 top <- specific %>%
-    filter(TotReads >= 50, TotReads_Other >= 100) %>%
+    filter(TotReads >= 100, TotReads_Other >= 200) %>%
     arrange(is.na(EVENT)) %>%
     filter(is.na(EVENT) == is.na(EVENT[1])) %>%
-    arrange(dplyr::desc(RangeGap)) %>%
-    slice_head(n = 1)
-if (!nrow(top)) top <- slice_max(specific, RangeGap, n = 1, with_ties = FALSE)
-top$VastDB
-plotEvent(psi_layer, sce_as, top$ID, colors = layer_cols)
+    arrange(dplyr::desc(abs(dPSI)))
+top
+```
+
+
+
+```{r top-event-plot, fig.width = 10, fig.height = 4.5}
+event2plot<-"Grin1:chr2:25294438-25294548"
+
+plotEvent(psi_layer, sce_as,event2plot, colors = layer_cols)
 ```
 
 > **Exercise 3.** Look at the exons of *Grin1*, *Tsen2* or *Cd47* in
