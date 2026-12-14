@@ -15,7 +15,7 @@ Description: A Bioconductor workshop on alternative splicing in spatial
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends:
-    R (>= 4.5.0)
+    R (>= 4.6.0)
 Imports:
     BiocFileCache,
     data.table,
@@ -34,7 +34,7 @@ Imports:
     utils,
     anndataR
 Suggests:
-    Banksy,
+    Banksy (>= 1.10.0),
     BiocStyle,
     bluster,
     glmmTMB,
@@ -44,7 +44,7 @@ Suggests:
     png,
     rmarkdown,
     scater,
-    scrapper,
+    scrapper (>= 1.6.0),
     testthat (>= 3.0.0),
     uwot,
     withr

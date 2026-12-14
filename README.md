@@ -30,7 +30,8 @@ link the exons to VastDB, and find exons whose inclusion sets one layer apart.
 
 ### With Docker (recommended)
 
-The container has R, RStudio and every package installed:
+The container has R 4.6, Bioconductor 3.24, RStudio and every package
+installed:
 
 ```bash
 docker run -e PASSWORD=bioc -p 8787:8787 ghcr.io/liniguez/spatialsplicingworkshop:latest
@@ -41,9 +42,14 @@ open `vignettes/SpatialSplicingWorkshop.Rmd`.
 
 ### In your own R
 
+The workshop needs **R 4.6 and Bioconductor 3.24** or later: the vignette
+uses arguments of `Banksy` (>= 1.10.0, Bioconductor 3.24) and the `.se`
+functions of `scrapper` (>= 1.6.0, Bioconductor 3.23).
+
 ```r
 if (!requireNamespace("BiocManager", quietly = TRUE))
     install.packages("BiocManager")
+BiocManager::install(version = "3.24")
 BiocManager::install("liniguez/SpatialSplicingWorkshop",
                      dependencies = TRUE, build_vignettes = TRUE)
 ```
