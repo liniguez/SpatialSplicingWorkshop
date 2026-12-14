@@ -68,7 +68,7 @@ environment variable `SPATIALSPLICING_DATA` to its folder.
   `readIntronsPerRead()`, `readSaturation()`), the splicing counts
   (`readSplicepy()`), PSI per spot or group of spots (`calcPSI()`,
   `coverageScore()`), layer-specific exons (`getGroupSpecificEvents()`),
-  VastDB annotation (`matchVastDB()`), ALRA imputation of gene expression
-  (`runALRA()`) and a plot of one exon (`plotEvent()`).
+  VastDB annotation (`matchVastDB()`) and ALRA imputation of gene expression
+  (`runALRA()`).
 * `inst/scripts/make_data.R`: how the workshop data was built from a LiteraC
   run.

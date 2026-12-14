@@ -537,6 +537,8 @@ spe_hvg <- clusterBanksy(spe_hvg, dimred = "PCA_M1_lam0.1", resolution = 0.3,
                          k_neighbors = 20, seed = 1)
 spe$banksy <- spe_hvg$clust_PCA_M1_lam0.1_k20_res0.3
 table(spe$banksy)
+## The BANKSY matrices are large: keep only the clusters.
+rm(spe_hvg)
 ```
 
 ```{r banksy-plot, fig.width = 10, fig.height = 4.5}
@@ -702,6 +704,9 @@ psi_tbl <- tibble(
     n_incl  = n_incl,
     PSI     = n_incl / n_reads)
 psi_tbl
+
+## Free the memory of the objects we no longer need.
+rm(tsparse_reads, keep, i, j, n_reads, n_incl, nz)
 ```
 
 `calcPSI()` of this package does the same, and also returns the reads of
@@ -711,6 +716,7 @@ each kind and a coverage class. By default it computes one PSI per spot:
 psi_spot <- calcPSI(sce_as)
 psi_spot
 nrow(psi_spot) == nrow(psi_tbl)
+rm(psi_spot)
 ```
 
 ### Constitutive, cryptic and alternative exons
@@ -1019,52 +1025,6 @@ specific %>%
 ```
 
 
-## All the layer-specific exons at once
-
-A heatmap of the PSI of every layer-specific exon (rows) in every layer
-(columns). The exons are grouped by the layer that sets them apart (the
-black frame), and sorted by their `dPSI` within each group:
-
-```{r specific-heatmap, fig.width = 7, fig.height = 8}
-spec_ids <- specific %>%
-    distinct(ID, EnrichedGrp, dPSI) %>%
-    arrange(EnrichedGrp, dPSI) %>%
-    mutate(row = row_number())
-
-heat <- psi_layer %>%
-    inner_join(spec_ids, by = "ID", relationship = "many-to-many") %>%
-    mutate(Layer = factor(group, levels = layer_order),
-           Enriched = Layer == EnrichedGrp)
-
-ggplot(heat, aes(x = Layer, y = row, fill = PSI)) +
-    geom_tile() +
-    geom_tile(data = filter(heat, Enriched), fill = NA, color = "black",
-              linewidth = 0.4) +
-    scale_fill_gradientn(colors = paletteer_d("LaCroixColoR::Orange", direction = -1),
-                         limits = c(0, 1)) +
-    scale_y_reverse(breaks = NULL) +
-    labs(x = NULL, y = "Layer-specific exons") +
-    theme_minimal() +
-    theme(axis.text.x = element_text(angle = 30, hjust = 1),
-          panel.grid = element_blank())
-```
-
-Each exon can also be placed by its PSI in its layer against the mean PSI
-of the other layers: the further from the diagonal, the more specific.
-
-```{r specific-scatter, fig.width = 6, fig.height = 5}
-specific %>%
-    distinct(ID, EnrichedGrp, Mean.PSI, Mean.PSI_Other, TotReads) %>%
-    ggplot(aes(x = Mean.PSI_Other, y = Mean.PSI, color = EnrichedGrp)) +
-    geom_abline(linetype = "dashed", color = "grey50") +
-    geom_point(aes(size = TotReads), alpha = 0.7) +
-    scale_color_manual(values = layer_cols, drop = FALSE) +
-    scale_size_area(max_size = 4) +
-    coord_fixed(xlim = c(0, 1), ylim = c(0, 1)) +
-    labs(x = "Mean PSI in the other layers", y = "PSI in the layer",
-         color = "Layer", size = "Reads")
-```
-
 ## A closer look
 
 The layer-specific exons with the most reads, the ones in VastDB first,
@@ -1079,49 +1039,138 @@ top <- specific %>%
 top
 ```
 
+To look at one exon we write a small function, `plotEvent()`. On the
+left, the PSI of the exon in each layer (points) and its reads (grey
+bars, right axis). On the right, the tissue: each spot takes the PSI of
+its layer, a "cluster view" of the same values.
 
+```{r plot-event-function}
+plotEvent <- function(psi_table, sce, event, group = "Layer",
+                      colors = NULL, title = event) {
+    ev <- filter(psi_table, ID == event)
+    scale_reads <- max(ev$TOTREADS)
+    p_psi <- ggplot(ev, aes(x = group)) +
+        geom_col(aes(y = TOTREADS / scale_reads), fill = "grey85") +
+        geom_line(aes(y = PSI, group = 1)) +
+        geom_point(aes(y = PSI, color = group), size = 3.5,
+                   show.legend = FALSE) +
+        scale_y_continuous(name = "PSI", limits = c(0, 1),
+                           sec.axis = sec_axis(~ . * scale_reads,
+                                               name = "Reads")) +
+        labs(x = NULL, title = title) +
+        theme(axis.text.x = element_text(angle = 30, hjust = 1),
+              plot.margin = margin(5.5, 5.5, 5.5, 40))
+    if (!is.null(colors)) p_psi <- p_psi + scale_color_manual(values = colors)
 
-`plotEvent()` draws the PSI of one of them in each layer, with its reads,
-and the same values on the tissue: each spot takes the PSI of its layer.
-We take the exon of *Grin1* that VastDB calls `MmuEX0021891`.
+    spots <- as.data.frame(colData(sce))
+    spots$PSI <- ev$PSI[match(as.character(spots[[group]]),
+                              as.character(ev$group))]
+    p_map <- plotSpots(spots, "PSI", title = "PSI of each layer") +
+        scale_color_viridis_c(limits = c(0, 1), na.value = "grey90")
+    p_psi + p_map
+}
+```
+
+We take the exon of *Grin1* that VastDB calls `MmuEX0021891`:
 
 ```{r top-event-plot, fig.width = 10, fig.height = 4.5}
 event2plot <- "Grin1:chr2:25294438-25294548"
 filter(vastdb_hits, ID == event2plot)
-plotEvent(psi_layer, sce_as, event2plot, group = "Layer", colors = layer_cols)
+plotEvent(psi_layer, sce_as, event2plot, colors = layer_cols)
 ```
 
 > **Exercise 3.** Look at the exons of *Grin1*, *Tsen2* or *Cd47* in
 > `specific` (hint: `filter(specific, grepl("^Grin1:", ID))`). In
 > which layer are they different, are they more included or skipped
-> there, and what does VastDB say about them?
+> there, and what does VastDB say about them? Draw them with
+> `plotEvent()`.
 
-# Microexons in the outer layer
+# Microexons
 
-**Microexons** are exons of 3 to 30 nucleotides. Many of them are
+**Microexons** are exons of 3 to 27 nucleotides. Many of them are
 included only in neurons, where the splicing factors SRRM4 (nSR100) and
-SRRM3 recognise them; elsewhere they are skipped. The olfactory nerve
-layer (ONL), the outer layer of the bulb, is made of the axons of the
-olfactory neurons and of glial cells (olfactory ensheathing cells), with
-few neuronal cell bodies. Are microexons skipped there?
+SRRM3 recognise them; elsewhere they are skipped. Are they among the
+layer-specific exons?
 
-## Exon length
+## How long are the layer-specific exons?
 
-The row data of `sce_as` gives the start and end of each exon; with
-alternative ends we take the first one.
+The row data of `sce_as` gives the start and end of each exon (with
+alternative ends we take the first one), and so its length.
 
-```{r exon-info}
+```{r exon-length}
 exon_info <- as.data.frame(rowData(sce_as)) %>%
     mutate(ID = rownames(sce_as),
            start = as.numeric(sub("\\+.*", "", as.character(STARTS))),
            end = as.numeric(sub("\\+.*", "", as.character(ENDS))),
            length = end - start + 1,
-           microexon = length <= 30) %>%
+           microexon = length <= 27) %>%
     select(ID, GENE_NAME, CHROM, STRAND, start, end, length, microexon)
-dplyr::count(exon_info, microexon)
+
+specific_len <- specific %>%
+    distinct(ID, EnrichedGrp, dPSI) %>%
+    left_join(exon_info, by = "ID") %>%
+    mutate(Direction = ifelse(dPSI > 0, "More included", "More skipped"))
+```
+
+```{r specific-length, fig.width = 10, fig.height = 4}
+specific_len %>%
+    filter(length <= 300) %>%
+    ggplot(aes(x = length, y = dPSI, color = EnrichedGrp)) +
+    annotate("rect", xmin = 0, xmax = 27, ymin = -Inf, ymax = Inf,
+             fill = "grey90") +
+    geom_hline(yintercept = 0, color = "grey50") +
+    geom_point(size = 1.2, alpha = 0.8) +
+    scale_color_manual(values = layer_cols, guide = "none") +
+    facet_wrap(~EnrichedGrp, nrow = 1, labeller = label_wrap_gen(15)) +
+    labs(x = "Exon length (nt, up to 300; grey: microexons)",
+         y = "dPSI (layer - other layers)")
+```
+
+Are microexons more frequent among the layer-specific exons than among
+all the exons that could have been found (those quantified in at least
+four layers)? A Fisher's exact test on the two-by-two table:
+
+```{r microexon-enrichment}
+tested <- psi_layer %>%
+    dplyr::count(ID, name = "layers") %>%
+    filter(layers >= 4) %>%
+    left_join(exon_info, by = "ID") %>%
+    mutate(specific = ID %in% specific_len$ID)
+micro_table <- table(Microexon = tested$microexon, Specific = tested$specific)
+micro_table
+fisher.test(micro_table)
+```
+
+And, layer by layer, are the specific microexons more included or more
+skipped than the longer specific exons?
+
+```{r microexon-direction, fig.width = 9, fig.height = 3.5}
+specific_len %>%
+    group_by(EnrichedGrp) %>%
+    summarise(micro_included = sum(microexon & dPSI > 0),
+              micro_skipped = sum(microexon & dPSI < 0),
+              longer_included = sum(!microexon & dPSI > 0),
+              longer_skipped = sum(!microexon & dPSI < 0),
+              p = fisher.test(matrix(c(micro_included, micro_skipped,
+                                       longer_included, longer_skipped),
+                                     2))$p.value)
+
+specific_len %>%
+    mutate(Exon = ifelse(microexon, "Microexons", "Longer exons")) %>%
+    ggplot(aes(x = EnrichedGrp, fill = Direction)) +
+    geom_bar(position = "fill") +
+    facet_wrap(~Exon) +
+    scale_fill_manual(values = c("firebrick", "royalblue")) +
+    labs(x = NULL, y = "Share of layer-specific exons") +
+    theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
 ## Are microexons skipped in the ONL?
+
+The olfactory nerve layer (ONL), the outer layer of the bulb, is made of
+the axons of the olfactory neurons and of glial cells (olfactory
+ensheathing cells), with few neuronal cell bodies. Beyond the
+layer-specific exons, are microexons skipped there in general?
 
 We take the exons quantified in every layer and not constitutive (or
 cryptic) in all of them. For each layer, `dPSI` is its PSI minus the mean
@@ -1137,8 +1186,7 @@ dpsi <- psi_layer %>%
     mutate(dPSI = PSI - (sum(PSI) - PSI) / (n() - 1)) %>%
     ungroup() %>%
     left_join(exon_info, by = "ID") %>%
-    mutate(Exon = ifelse(microexon, "Microexon (<= 30 nt)", "Longer exon"))
-dplyr::count(distinct(dpsi, ID, Exon), Exon)
+    mutate(Exon = ifelse(microexon, "Microexon (<= 27 nt)", "Longer exon"))
 
 dpsi %>%
     group_by(group) %>%
@@ -1156,25 +1204,6 @@ ggplot(dpsi, aes(x = group, y = dPSI, fill = Exon)) +
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
-## Microexon inclusion spot by spot
-
-One microexon has few reads in a spot, but all the alternative microexons
-together have many. For each spot we add up the inclusion and the total
-reads of those microexons and compute one inclusion score:
-
-```{r microexon-spots, fig.width = 5, fig.height = 4.5}
-alt_micro <- unique(dpsi$ID[dpsi$microexon])
-micro_score <- as.data.frame(colData(sce_as)) %>%
-    mutate(incl = Matrix::colSums(incl_per_exon_spot[alt_micro, ]),
-           total = Matrix::colSums(reads_per_exon_spot[alt_micro, ]),
-           Microexon_PSI = ifelse(total >= 20, incl / total, NA))
-
-plotSpots(micro_score, "Microexon_PSI", size = 2,
-          title = "Inclusion of alternative microexons") +
-    scale_color_gradientn(colors = paletteer_d("LaCroixColoR::Orange", direction = -1),
-                          na.value = "grey90", name = "PSI")
-```
-
 # Who includes the microexons? Imputing with ALRA
 
 SRRM4 and SRRM3 are expressed at low levels, so most spots show zero
@@ -1186,52 +1215,53 @@ what is below the noise level of each gene, and keeps the zeros that are
 likely to be real. `runALRA()` reimplements the published algorithm
 (see `?runALRA`).
 
+ALRA works on a dense matrix, so to keep the memory low we use the
+highly variable genes only, plus the regulators we want to look at:
+*Srrm3*, *Srrm4* and *Ptbp1*, a splicing factor of non-neuronal cells
+that represses neuronal exons.
+
 ```{r alra}
-## Genes detected in at least 10 spots.
-expressed <- Matrix::rowSums(counts(spe) > 0) >= 10
-alra <- runALRA(logcounts(spe)[expressed, ])
+regulators <- c("Srrm3", "Srrm4", "Ptbp1")
+reg_ids <- rownames(spe)[match(regulators, rowData(spe)$Symbol)]
+alra_genes <- union(rownames(spe)[rowData(spe)$hvg], reg_ids)
+alra <- runALRA(logcounts(spe)[alra_genes, ])
 attr(alra, "k")
-rownames(alra) <- rowData(spe)$Symbol[expressed]
+dim(alra)
 ```
 
-Before and after ALRA, for *Srrm4*, *Srrm3* and *Ptbp1*, a splicing
-factor of non-neuronal cells that represses neuronal exons:
+Before and after ALRA:
 
 ```{r alra-plots, fig.width = 10, fig.height = 6.5}
-regulators <- c("Srrm4", "Srrm3", "Ptbp1")
 expr_df <- as.data.frame(colData(spe))
 plots <- list()
-for (g in regulators) {
-    id <- rownames(spe)[rowData(spe)$Symbol == g][1]
-    expr_df[[paste0(g, "_raw")]] <- as.numeric(logcounts(spe)[id, ])
-    expr_df[[paste0(g, "_ALRA")]] <- alra[g, ]
-    plots[[paste(g, "raw")]] <- plotSpots(expr_df, paste0(g, "_raw"), title = paste(g, "(logcounts)")) +
+for (r in seq_along(regulators)) {
+    g <- regulators[r]
+    expr_df[[paste0(g, "_raw")]] <- as.numeric(logcounts(spe)[reg_ids[r], ])
+    expr_df[[paste0(g, "_ALRA")]] <- alra[reg_ids[r], ]
+    plots[[paste(g, "raw")]] <- plotSpots(expr_df, paste0(g, "_raw"),
+                                          title = paste(g, "(logcounts)")) +
         scale_color_viridis_c(name = NULL)
-    plots[[paste(g, "ALRA")]] <- plotSpots(expr_df, paste0(g, "_ALRA"), title = paste(g, "(ALRA)")) +
+    plots[[paste(g, "ALRA")]] <- plotSpots(expr_df, paste0(g, "_ALRA"),
+                                           title = paste(g, "(ALRA)")) +
         scale_color_viridis_c(name = NULL)
 }
 wrap_plots(plots, ncol = 3, byrow = FALSE)
 ```
 
-Does the inclusion of microexons follow the expression of *Srrm4*?
+Their expression in each layer, after ALRA:
 
-```{r alra-micro, fig.width = 9, fig.height = 4}
-micro_score$Srrm4 <- alra["Srrm4", match(rownames(micro_score), colnames(alra))]
-micro_score$Ptbp1 <- alra["Ptbp1", match(rownames(micro_score), colnames(alra))]
-cor_df <- micro_score %>% filter(!is.na(Microexon_PSI))
-
-cor.test(cor_df$Srrm4, cor_df$Microexon_PSI, method = "spearman", exact = FALSE)
-cor.test(cor_df$Ptbp1, cor_df$Microexon_PSI, method = "spearman", exact = FALSE)
-
-p_srrm4 <- ggplot(cor_df, aes(x = Srrm4, y = Microexon_PSI, color = Layer)) +
-    geom_point(size = 1) +
-    scale_color_manual(values = layer_cols) +
-    labs(x = "Srrm4 (ALRA)", y = "Microexon inclusion")
-p_ptbp1 <- ggplot(cor_df, aes(x = Ptbp1, y = Microexon_PSI, color = Layer)) +
-    geom_point(size = 1) +
-    scale_color_manual(values = layer_cols) +
-    labs(x = "Ptbp1 (ALRA)", y = "Microexon inclusion")
-p_srrm4 + p_ptbp1 + plot_layout(guides = "collect")
+```{r alra-layers, fig.width = 9, fig.height = 3.5}
+bind_rows(lapply(regulators, function(g) {
+    tibble(Layer = expr_df$Layer, Gene = g,
+           Expression = expr_df[[paste0(g, "_ALRA")]])
+})) %>%
+    filter(!is.na(Layer)) %>%
+    ggplot(aes(x = Layer, y = Expression, fill = Layer)) +
+    geom_boxplot(outlier.size = 0.5) +
+    facet_wrap(~Gene, scales = "free_y") +
+    scale_fill_manual(values = layer_cols, guide = "none") +
+    labs(x = NULL, y = "Expression (ALRA)") +
+    theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
 > **Exercise 4.** Compare the share of spots with *Srrm4* above zero in

@@ -6,11 +6,23 @@
     methods::as(x %*% design, "CsparseMatrix")
 }
 
+## The non-zero cells of a sparse matrix: their 0-based linear index (column
+## by column, so already sorted) and their values.
+.cellKeys <- function(m) {
+    m <- methods::as(m, "CsparseMatrix")
+    list(key = m@i + rep(seq_len(ncol(m)) - 1, diff(m@p)) * as.numeric(nrow(m)),
+         x = m@x)
+}
+
 ## Values of a sparse matrix at the cells given by their 0-based linear index.
+## match() hashes its second argument, so the (few) wanted cells are hashed,
+## not every cell of the matrix.
 .valuesAt <- function(m, key) {
-    m <- methods::as(m, "TsparseMatrix")
-    v <- m@x[match(key, m@i + as.numeric(m@j) * nrow(m))]
-    v[is.na(v)] <- 0
+    cells <- .cellKeys(m)
+    pos <- match(cells$key, key)
+    hit <- !is.na(pos)
+    v <- numeric(length(key))
+    v[pos[hit]] <- cells$x[hit]
     v
 }
 
@@ -89,28 +101,42 @@ calcPSI <- function(sce, group = colnames(sce),
     keep <- !is.na(group)
     sce <- sce[, keep]
     group <- group[keep]
-    group <- if (is.factor(group)) droplevels(group) else factor(group)
+    ## One spot per group (the default): no sums are needed, and the groups
+    ## keep the order of the columns.
+    one_per_group <- !anyDuplicated(group)
+    if (is.factor(group)) {
+        group <- droplevels(group)
+        one_per_group <- one_per_group && identical(levels(group), as.character(group))
+    } else {
+        group <- if (one_per_group) factor(group, levels = unique(group)) else factor(group)
+    }
 
     a <- .splicingAssays(sce, assays)
     names(a) <- c("excl", "acceptor", "donor", "both")
     events <- rownames(sce)
     if (is.null(events)) events <- as.character(seq_len(nrow(sce)))
 
-    sums <- lapply(a, .sumByGroup, groups = group)
-    bc_excl <- .sumByGroup(a$excl > 0, group)
-    bc_incl <- .sumByGroup((a$acceptor > 0) | (a$donor > 0), group)
+    sum_by <- if (one_per_group) {
+        function(m) methods::as(m, "CsparseMatrix")
+    } else {
+        function(m) .sumByGroup(m, group)
+    }
+    sums <- lapply(a, sum_by)
+    bc_excl <- sum_by(a$excl > 0)
+    bc_incl <- sum_by((a$acceptor > 0) | (a$donor > 0))
+    rm(a)
 
-    ## Only exon x group cells with reads can have a PSI: work on those alone,
-    ## so that one group per spot stays small.
-    total <- methods::as(sums$acceptor + sums$donor - sums$both + sums$excl,
-                         "TsparseMatrix")
-    nz <- total@x != 0
-    i <- total@i[nz]
-    j <- total@j[nz]
-    key <- i + as.numeric(j) * nrow(total)
+    ## Only exon x group cells with reads (10 or more unless keep_uncovered)
+    ## can have a PSI: work on those alone, so that one group per spot stays
+    ## small. Fewer than 10 reads is exactly the coverage class "N".
+    total <- .cellKeys(sums$acceptor + sums$donor - sums$both + sums$excl)
+    sel <- total$x > 0 & (keep_uncovered | total$x >= 10)
+    key <- total$key[sel]
+    rm(total)
+    nr <- as.numeric(length(events))
     out <- tibble::tibble(
-        ID = events[i + 1L],
-        group = factor(levels(group)[j + 1L], levels = levels(group)),
+        ID = events[key %% nr + 1],
+        group = factor(levels(group)[key %/% nr + 1], levels = levels(group)),
         excl = .valuesAt(sums$excl, key),
         incl_acceptor = .valuesAt(sums$acceptor, key),
         incl_donor = .valuesAt(sums$donor, key),
@@ -118,7 +144,6 @@ calcPSI <- function(sce, group = colnames(sce),
         BC_excl = .valuesAt(bc_excl, key),
         BC_incl = .valuesAt(bc_incl, key)
     )
-    out <- dplyr::arrange(out, .data$group, match(.data$ID, events))
     out <- dplyr::mutate(
         out,
         inclusion = .data$incl_acceptor + .data$incl_donor - .data$incl_both,

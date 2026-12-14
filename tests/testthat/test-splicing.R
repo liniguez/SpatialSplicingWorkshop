@@ -138,19 +138,3 @@ test_that("matchVastDB matches exons by coordinates, with alternative ends", {
     expect_equal(res$LE_o, c(111L, 24L, NA))
     expect_equal(sum(colnames(res) == "EVENT"), 1L)
 })
-
-test_that("plotEvent colours each spot by the PSI of its group", {
-    skip_if_not_installed("patchwork")
-    sce <- toy_sce()
-    SummarizedExperiment::colData(sce)$layer <- c("A", "A", "B", "B")
-    SummarizedExperiment::colData(sce)$array_row <- 1:4
-    SummarizedExperiment::colData(sce)$array_col <- c(1, 3, 2, 4)
-    psi <- calcPSI(sce, group = "layer", keep_uncovered = TRUE)
-    p <- plotEvent(psi, sce, "e1")
-    expect_s3_class(p, "patchwork")
-    map <- p[[2]]$data
-    expect_equal(map$PSI[1], psi$PSI[psi$ID == "e1" & psi$group == "A"])
-    expect_equal(map$PSI[3], psi$PSI[psi$ID == "e1" & psi$group == "B"])
-    expect_identical(p[[1]]$labels$y, "PSI")
-    expect_error(plotEvent(psi, sce, "nope"), "No PSI")
-})

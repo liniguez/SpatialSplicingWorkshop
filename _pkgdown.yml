@@ -39,6 +39,3 @@ reference:
   - title: Gene expression
     contents:
       - runALRA
-  - title: Plotting
-    contents:
-      - plotEvent
