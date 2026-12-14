@@ -78,7 +78,10 @@ Useful background:
   ([link](https://academic.oup.com/nar/article/51/8/e47/7079641)). The
   section of this workshop comes from this study.
 - [VastDB](https://vastdb.crg.eu): an atlas of alternative splicing
-  across tissues and species.
+  across tissues and species. VastDB 2.0: a multispecies atlas of
+  alternative splicing profiles, evolution, and function. *Nucleic
+  Acids Research* (2026), doi:
+  [10.1093/nar/gkag1203](https://doi.org/10.1093/nar/gkag1203).
 
 ## Participation
 
@@ -516,9 +519,9 @@ Three choices matter here:
   (`k_geom = 6`).
 - **The genes.** As for the PCA, we keep only the highly variable genes.
 - **`lambda`.** The layers of the olfactory bulb are only a few spots
-  wide, so a small weight on the neighbourhood works best here; the
-  BANKSY `lambda = 0.1` that blurs the thin layers
-  together (see Exercise 2).
+  wide, so a small weight on the neighbourhood (`lambda = 0.1`) works
+  best here; larger values, such as the BANKSY default for domains
+  (`lambda = 0.8`), blur the thin layers together (try it in Exercise 2).
 
 ```{r banksy}
 library(Banksy)
@@ -591,16 +594,14 @@ table(BANKSY = spe$banksy, Layer = spe$Layer)
 
 From here on we group the spots by the authors' layers.
 
-> **Exercise 2.** Get layer markers based on any clustering and plot the expression o
-> some layer marker on the tissue.
-> Hint:
->  `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
+> **Exercise 2.** Find markers of the layers from any of the
+> clusterings, and plot the expression of one of them on the tissue.
+> Hint: `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
 > `logcounts(spe)[id, ]` as a column of `as.data.frame(colData(spe))`
-> and use `plotSpots()`.
-> Try other parameters for clustering using BANKSY or regular methods. Try changing variable genes, 
-> lambda, number of neighbors, resolution: what happens to
-> the thin layers, and to the ARI?
-
+> and use `plotSpots()`. Then try other parameters for the clustering,
+> with BANKSY or the single-cell style: the number of variable genes,
+> `lambda`, the number of neighbours, the resolution. What happens to the
+> thin layers, and to the ARI?
 
 
 # Splicing counts per spot
@@ -883,7 +884,10 @@ of several species, with their PSI across many tissues and developmental
 stages, their conservation and their predicted impact on the protein.
 Each event has an identifier such as `MmuEX0021891` (*Mmu*: mouse, *EX*:
 exon) and a page with all that information, for example
-<https://vastdb.crg.eu/event/MmuEX0021891@mm10>.
+<https://vastdb.crg.eu/event/MmuEX0021891@mm10>. Its latest release is
+described in *VastDB 2.0: a multispecies atlas of alternative splicing
+profiles, evolution, and function* (*Nucleic Acids Research*, 2026,
+doi: [10.1093/nar/gkag1203](https://doi.org/10.1093/nar/gkag1203)).
 
 ## Matching our exons to VastDB by their coordinates
 
@@ -998,7 +1002,7 @@ specific <- specific %>%
     left_join(select(res, ID, padj), by = "ID") %>%
     mutate(VastDB = ifelse(is.na(EVENT), NA, vastdb_url(EVENT)))
 specific %>%
-    arrange(desc(RangeGap)) %>%
+    arrange(dplyr::desc(RangeGap)) %>%
     select(ID, EnrichedGrp, Mean.PSI, Mean.PSI_Other, dPSI, TotReads, padj, EVENT)
 ```
 
@@ -1015,12 +1019,58 @@ specific %>%
 ```
 
 
+## All the layer-specific exons at once
+
+A heatmap of the PSI of every layer-specific exon (rows) in every layer
+(columns). The exons are grouped by the layer that sets them apart (the
+black frame), and sorted by their `dPSI` within each group:
+
+```{r specific-heatmap, fig.width = 7, fig.height = 8}
+spec_ids <- specific %>%
+    distinct(ID, EnrichedGrp, dPSI) %>%
+    arrange(EnrichedGrp, dPSI) %>%
+    mutate(row = row_number())
+
+heat <- psi_layer %>%
+    inner_join(spec_ids, by = "ID", relationship = "many-to-many") %>%
+    mutate(Layer = factor(group, levels = layer_order),
+           Enriched = Layer == EnrichedGrp)
+
+ggplot(heat, aes(x = Layer, y = row, fill = PSI)) +
+    geom_tile() +
+    geom_tile(data = filter(heat, Enriched), fill = NA, color = "black",
+              linewidth = 0.4) +
+    scale_fill_gradientn(colors = paletteer_d("LaCroixColoR::Orange", direction = -1),
+                         limits = c(0, 1)) +
+    scale_y_reverse(breaks = NULL) +
+    labs(x = NULL, y = "Layer-specific exons") +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 30, hjust = 1),
+          panel.grid = element_blank())
+```
+
+Each exon can also be placed by its PSI in its layer against the mean PSI
+of the other layers: the further from the diagonal, the more specific.
+
+```{r specific-scatter, fig.width = 6, fig.height = 5}
+specific %>%
+    distinct(ID, EnrichedGrp, Mean.PSI, Mean.PSI_Other, TotReads) %>%
+    ggplot(aes(x = Mean.PSI_Other, y = Mean.PSI, color = EnrichedGrp)) +
+    geom_abline(linetype = "dashed", color = "grey50") +
+    geom_point(aes(size = TotReads), alpha = 0.7) +
+    scale_color_manual(values = layer_cols, drop = FALSE) +
+    scale_size_area(max_size = 4) +
+    coord_fixed(xlim = c(0, 1), ylim = c(0, 1)) +
+    labs(x = "Mean PSI in the other layers", y = "PSI in the layer",
+         color = "Layer", size = "Reads")
+```
+
 ## A closer look
 
-We take the most specific exon with enough reads, preferring one that is
-in VastDB, and draw its PSI per layer and per spot with `plotEvent()`.
+The layer-specific exons with the most reads, the ones in VastDB first,
+sorted by how much their PSI differs from the other layers:
 
-```{r top-event,}
+```{r top-event}
 top <- specific %>%
     filter(TotReads >= 100, TotReads_Other >= 200) %>%
     arrange(is.na(EVENT)) %>%
@@ -1031,10 +1081,14 @@ top
 
 
 
-```{r top-event-plot, fig.width = 10, fig.height = 4.5}
-event2plot<-"Grin1:chr2:25294438-25294548"
+`plotEvent()` draws the PSI of one of them in each layer, with its reads,
+and the same values on the tissue: each spot takes the PSI of its layer.
+We take the exon of *Grin1* that VastDB calls `MmuEX0021891`.
 
-plotEvent(psi_layer, sce_as,event2plot, colors = layer_cols)
+```{r top-event-plot, fig.width = 10, fig.height = 4.5}
+event2plot <- "Grin1:chr2:25294438-25294548"
+filter(vastdb_hits, ID == event2plot)
+plotEvent(psi_layer, sce_as, event2plot, group = "Layer", colors = layer_cols)
 ```
 
 > **Exercise 3.** Look at the exons of *Grin1*, *Tsen2* or *Cd47* in

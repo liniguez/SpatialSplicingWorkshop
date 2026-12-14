@@ -4,7 +4,7 @@
 \alias{plotEvent}
 \title{Plot the inclusion of one exon per group and on the tissue}
 \usage{
-plotEvent(psi_table, sce, event, colors = NULL, title = event)
+plotEvent(psi_table, sce, event, group = NULL, colors = NULL, title = event)
 }
 \arguments{
 \item{psi_table}{Output of \code{\link[=calcPSI]{calcPSI()}} with a \code{group}.}
@@ -12,7 +12,11 @@ plotEvent(psi_table, sce, event, colors = NULL, title = event)
 \item{sce}{The splicing object given to \code{\link[=calcPSI]{calcPSI()}}; its \code{colData}
 needs \code{array_row} and \code{array_col}.}
 
-\item{event}{Row name of the exon.}
+\item{event}{Row name of the exon (its \code{ID}).}
+
+\item{group}{Name of the \code{colData} column of \code{sce}, or a vector with one
+value per spot, that gave the groups of \code{psi_table}. \code{NULL} takes the
+first \code{colData} column that holds all the groups.}
 
 \item{colors}{Named colours of the groups.}
 
@@ -23,6 +27,6 @@ A \code{patchwork} of two \code{ggplot}s.
 }
 \description{
 Left: the PSI of the exon in each group (points and line) and its reads
-(grey bars, right axis). Right: the PSI of every spot with reads on the
-exon, on the spot grid.
+(grey bars, right axis). Right: the tissue, with every spot coloured by
+the PSI of its group, a "cluster view" of the same values.
 }
