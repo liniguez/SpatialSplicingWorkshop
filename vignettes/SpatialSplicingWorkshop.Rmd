@@ -997,6 +997,60 @@ ask for the exon to be quantified in at least three other layers. We
 add the adjusted p-value of the beta-binomial test of the spots
 (`padj`, `NA` when the exon was not tested).
 
+What does a layer-specific exon look like? The figure below is made up:
+five layers, each with three or four PSI values (for example, replicates).
+The exon is specific to the ONL because both conditions hold:
+
+* **`min_dPSI`**: the mean PSI of the ONL (`Mean.PSI`) is far from the
+  mean PSI of the other layers (`Mean.PSI_Other`). The arrow is `dPSI`.
+* **`min_range`**: the ONL values and the values of all the other layers
+  do not overlap. The yellow band, from the highest ONL value to the
+  lowest value of the other layers, is `RangeGap`.
+
+A big `dPSI` alone is not enough: a single other layer with an ONL-like
+PSI would close the gap. In our data each layer has one PSI (the
+pseudobulk of its spots), so each box shrinks to one point.
+
+```{r specific-dummy, fig.width = 6.5, fig.height = 4}
+## Five layers with three or four PSI values each (made up).
+dummy <- data.frame(
+    layer = rep(c("GCL+RMS", "MCL", "EPL", "GL", "ONL"), c(4, 3, 4, 3, 3)),
+    PSI = c(0.62, 0.68, 0.74, 0.70,   0.78, 0.84, 0.80,
+            0.58, 0.66, 0.63, 0.71,   0.72, 0.76, 0.69,
+            0.18, 0.26, 0.22))
+dummy$layer <- factor(dummy$layer, levels = c("GCL+RMS", "MCL", "EPL", "GL", "ONL"))
+is_onl <- dummy$layer == "ONL"
+mean_onl   <- mean(dummy$PSI[is_onl])     # Mean.PSI
+mean_other <- mean(dummy$PSI[!is_onl])    # Mean.PSI_Other
+max_onl    <- max(dummy$PSI[is_onl])
+min_other  <- min(dummy$PSI[!is_onl])
+
+ggplot(dummy, aes(x = layer, y = PSI)) +
+    geom_blank() +
+    ## The gap between the ONL range and the range of the other layers.
+    annotate("rect", xmin = -Inf, xmax = Inf, ymin = max_onl, ymax = min_other,
+             fill = "gold", alpha = 0.25) +
+    annotate("text", x = 2.5, y = (max_onl + min_other) / 2,
+             label = "gap between the ranges >= min_range", size = 3.5, fontface = "bold") +
+    geom_hline(yintercept = mean_other, linetype = "dashed", colour = "grey40") +
+    geom_hline(yintercept = mean_onl, linetype = "dashed", colour = "#EF7C12") +
+    geom_boxplot(aes(fill = layer), alpha = 0.5, outlier.shape = NA,
+                 show.legend = FALSE) +
+    geom_point(size = 2) +
+    ## dPSI: from the mean of the other layers to the mean of the ONL.
+    annotate("segment", x = 5.45, xend = 5.45, y = mean_other, yend = mean_onl,
+             arrow = arrow(length = unit(0.1, "inches"), ends = "both")) +
+    annotate("text", x = 5.5, y = (mean_onl + mean_other) / 2,
+             label = "|dPSI| >= min_dPSI", hjust = 0, size = 3.5) +
+    annotate("text", x = 2.5, y = c(mean_other, mean_onl), vjust = -0.5,
+             size = 3, colour = c("grey40", "#EF7C12"),
+             label = c("Mean.PSI_Other", "Mean.PSI (ONL)")) +
+    scale_fill_manual(values = unname(layer_cols)) +
+    scale_y_continuous(limits = c(0, 1)) +
+    coord_cartesian(xlim = c(0.6, 6.3), clip = "off") +
+    labs(x = NULL, title = "A (made-up) ONL-specific exon")
+```
+
 ```{r specific}
 specific <- getGroupSpecificEvents(
     psi_layer, group_col = "group", sample_col = "group", event_col = "ID",
