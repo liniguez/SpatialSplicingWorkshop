@@ -3,7 +3,7 @@ const pptxgen = require("pptxgenjs");
 const { applyTheme } = require(process.env.APPLY_THEME || "./apply_theme.js");
 
 const THEME = { name: "Workshop", headFontFace: "Calibri", bodyFontFace: "Calibri",
-  colors: { dk1: "222222", lt1: "FFFFFF", dk2: "007BC3", lt2: "F3F4F6",
+  colors: { dk1: "222222", lt1: "FFFFFF", dk2: "16324F", lt2: "F3F4F6",
     accent1: "007BC3", accent2: "C70E7B", accent3: "FC6882", accent4: "54BCD1",
     accent5: "EF7C12", accent6: "6B7280", hlink: "007BC3", folHlink: "C70E7B" } };
 
@@ -14,20 +14,27 @@ pres.title = "Spatial splicing with long reads";
 const C = pres.SchemeColor;
 
 const titlePh = { name: "title", type: "title", x: 0.5, y: 0.35, w: 9, h: 0.75,
-  fontSize: 30, bold: true, color: C.text1, valign: "middle", margin: 0 };
+  fontSize: 30, bold: true, color: C.text1, align: "left", valign: "middle", margin: 0 };
 const num = { x: 9.0, y: 5.2, w: 0.6, h: 0.3, fontSize: 10, color: C.accent6, align: "right" };
 
-pres.defineSlideMaster({ title: "TITLE", background: { color: C.background1 },
+pres.defineSlideMaster({ title: "TITLE", background: { color: C.text2 },
   objects: [
     { placeholder: { options: { name: "title", type: "title", x: 0.8, y: 1.6, w: 8.4, h: 1.3,
-      fontSize: 36, bold: true, color: C.text1, align: "center", valign: "bottom" }, text: "" } },
+      fontSize: 36, bold: true, color: C.background1, align: "center", valign: "bottom" }, text: "" } },
     { placeholder: { options: { name: "body", type: "body", x: 0.8, y: 3.0, w: 8.4, h: 1.4,
-      fontSize: 16, color: C.accent6, align: "center", valign: "top" }, text: "" } } ] });
+      fontSize: 16, color: C.accent4, align: "center", valign: "top" }, text: "" } } ] });
+
+pres.defineSlideMaster({ title: "DARK_TEXT", background: { color: C.text2 },
+  objects: [
+    { placeholder: { options: { name: "title", type: "title", x: 0.5, y: 0.35, w: 9, h: 0.75,
+      fontSize: 30, bold: true, color: C.background1, align: "left", valign: "middle", margin: 0 }, text: "" } },
+    { placeholder: { options: { name: "body", type: "body", x: 0.5, y: 1.3, w: 9, h: 3.8,
+      fontSize: 16, color: C.background1, valign: "top" }, text: "" } } ] });
 
 pres.defineSlideMaster({ title: "TEXT_FIGURE", background: { color: C.background1 },
   slideNumber: num,
   objects: [
-    { placeholder: { options: titlePh, text: "" } },
+    { placeholder: { options: Object.assign({}, titlePh, { x: 1.25, w: 8.25 }), text: "" } },
     { placeholder: { options: { name: "body", type: "body", x: 0.5, y: 1.3, w: 4.4, h: 3.8,
       fontSize: 16, color: C.text1, valign: "top" }, text: "" } } ] });
 
@@ -38,25 +45,30 @@ pres.defineSlideMaster({ title: "TEXT_ONLY", background: { color: C.background1 
     { placeholder: { options: { name: "body", type: "body", x: 0.5, y: 1.3, w: 9, h: 3.8,
       fontSize: 16, color: C.text1, valign: "top" }, text: "" } } ] });
 
-function bullets(items) {
+const cols = [C.accent1, C.accent2, C.accent3, C.accent4, C.accent5];
+function bullets(items, col) {
   return items.map((t, i) => {
     const sub = t.startsWith("- ");
-    return { text: sub ? t.slice(2) : t, options: { bullet: sub ? { indent: 15 } : true,
+    return { text: sub ? t.slice(2) : t, options: { bullet: sub ? { indent: 15, characterCode: "2013" } : { characterCode: "25CF" },
+      color: C.text1,
       indentLevel: sub ? 1 : 0, fontSize: sub ? 14 : 16, paraSpaceAfter: 6,
       breakLine: i < items.length - 1 } };
   });
 }
-function figBox(slide, label, x = 5.2, y = 1.3, w = 4.3, h = 3.8) {
+function figBox(slide, label, col, x = 5.2, y = 1.3, w = 4.3, h = 3.8) {
   slide.addText("Figure: " + label, { x, y, w, h, isTextBox: true, objectName: "Figure placeholder",
-    shape: pres.shapes.RECTANGLE, fill: { color: C.background2 },
-    line: { color: C.accent6, width: 1, dashType: "dash" },
+    shape: pres.shapes.ROUNDED_RECTANGLE, rectRadius: 0.12, fill: { color: col, transparency: 88 },
+    line: { color: col, width: 1.25, dashType: "dash" },
     fontSize: 12, italic: true, color: C.accent6, align: "center", valign: "middle" });
 }
-function content(title, items, fig, notes) {
+function content(title, items, fig, notes, step) {
   const s = pres.addSlide({ masterName: fig ? "TEXT_FIGURE" : "TEXT_ONLY" });
   s.addText(title, { placeholder: "title" });
-  s.addText(bullets(items), { placeholder: "body" });
-  if (fig) figBox(s, fig);
+  s.addText(bullets(items, step ? cols[step - 1] : C.accent1), { placeholder: "body" });
+  if (step) s.addText(String(step), { x: 0.5, y: 0.45, w: 0.55, h: 0.55, shape: pres.shapes.OVAL,
+    isTextBox: true, objectName: "Section number", fill: { color: cols[step - 1] }, color: C.background1,
+    bold: true, fontSize: 18, align: "center", valign: "middle", margin: 0 });
+  if (fig) figBox(s, fig, cols[step - 1]);
   if (notes) s.addNotes(notes);
   return s;
 }
@@ -65,12 +77,14 @@ function content(title, items, fig, notes) {
 let s = pres.addSlide({ masterName: "TITLE" });
 s.addText("Alternative splicing in space with long reads", { placeholder: "title" });
 s.addText("Authors · Affiliation\nConference · Date\nliniguez.github.io/SpatialSplicingWorkshop", { placeholder: "body" });
+const titleCols = [C.accent1, C.accent2, C.accent3, C.accent4, C.accent5];
+titleCols.forEach((c, i) => s.addShape(pres.shapes.OVAL, { x: 4.13 + i * 0.38, y: 1.2, w: 0.24, h: 0.24,
+  fill: { color: c }, line: { color: c, width: 0 } }));
 
 // 2. Roadmap
 s = pres.addSlide({ masterName: "TEXT_ONLY" });
 s.addText("Roadmap", { placeholder: "title" });
 const steps = ["Splicing in bulk", "Single cell", "Long reads + 10x/Visium", "LiteraC", "Olfactory bulb"];
-const cols = [C.accent1, C.accent2, C.accent3, C.accent4, C.accent5];
 steps.forEach((t, i) => {
   const x = 0.5 + i * 1.84;
   s.addText(String(i + 1), { x: x + 0.55, y: 2.0, w: 0.6, h: 0.6, shape: pres.shapes.OVAL, isTextBox: true,
@@ -88,7 +102,7 @@ content("Splicing quantification in bulk", [
   "Isoform-based: transcript abundance",
   "- e.g. Salmon, kallisto, RSEM"],
   "inclusion / exclusion reads and PSI = inclusion / (inclusion + exclusion)",
-  "State of the art in bulk. Two families: events (PSI) and isoforms (abundance).");
+  "State of the art in bulk. Two families: events (PSI) and isoforms (abundance).", 1);
 
 content("The limits of bulk", [
   "One PSI per sample: an average of all the cells",
@@ -98,7 +112,7 @@ content("The limits of bulk", [
   "A reliable PSI needs many junction reads",
   "No spatial context"],
   "tissue → mixture of cells → a single PSI",
-  "");
+  "", 1);
 
 content("Single cell: resolution, but…", [
   "Droplet methods (10x Chromium): thousands of cells",
@@ -108,7 +122,7 @@ content("Single cell: resolution, but…", [
   "- Deep sequencing or pooling cells is needed for a PSI",
   "Full-length methods (e.g. Smart-seq) cover the transcript, but far fewer cells"],
   "read coverage along a gene: 3' tag vs full-length",
-  "");
+  "", 2);
 
 content("Spatial transcriptomics", [
   "Visium: spots with spatial barcodes on a slide",
@@ -117,7 +131,7 @@ content("Spatial transcriptomics", [
   "- Same 3' bias for short reads",
   "Spots are not single cells: a few cells per spot"],
   "Visium slide / spot grid over the tissue",
-  "");
+  "", 3);
 
 content("Long reads: whole transcripts", [
   "Oxford Nanopore (and PacBio) read the full cDNA molecule",
@@ -127,7 +141,7 @@ content("Long reads: whole transcripts", [
   "- Fewer reads than Illumina",
   "- Higher error rate: harder barcode and UMI calling"],
   "short reads vs long reads over the same gene",
-  "");
+  "", 3);
 
 content("Coupling 10x / Visium with ONT", [
   "The full-length cDNA from 10x/Visium is split before fragmentation",
@@ -136,7 +150,7 @@ content("Coupling 10x / Visium with ONT", [
   "- Each isoform gets its spot",
   "Lebrigand et al. 2023, Nucleic Acids Res 51(8):e47"],
   "Visium cDNA → Illumina + ONT → barcode/UMI → isoforms per spot",
-  "");
+  "", 3);
 
 content("LiteraC", [
   "Snakemake pipeline for long reads with cell or spatial barcodes",
@@ -147,7 +161,7 @@ content("LiteraC", [
   "- Splicing counts: inclusion / exclusion per exon and spot",
   "QC: read funnel, lengths, saturation, transcript coverage"],
   "LiteraC workflow",
-  "");
+  "", 4);
 
 content("The mouse olfactory bulb", [
   "A layered structure, from the inside out:",
@@ -158,25 +172,29 @@ content("The mouse olfactory bulb", [
   "- Olfactory nerve layer (ONL)",
   "Different cell types per layer: a model to see splicing change in space"],
   "H&E image with the layers",
-  "");
+  "", 5);
 
 s = pres.addSlide({ masterName: "TEXT_ONLY" });
 s.addText("Today's hands-on", { placeholder: "title" });
 const today = ["QC", "Spatial\nExperiment", "Layers", "PSI per spot & layer", "Layer-specific exons", "Microexons", "ALRA"];
+const todayCols = [C.accent1, C.accent2, C.accent3, C.accent4, C.accent5, C.accent2, C.accent1];
 today.forEach((t, i) => {
   const x = 0.5 + i * 1.3;
   s.addText(t, { x, y: 2.1, w: 1.15, h: 1.0, shape: pres.shapes.ROUNDED_RECTANGLE, rectRadius: 0.1, isTextBox: true,
-    fill: { color: C.background2 }, line: { color: C.accent6, width: 0.75 },
-    fontSize: 12, color: C.text1, align: "center", valign: "middle", margin: 3 });
+    fill: { color: todayCols[i] }, line: { color: todayCols[i], width: 0.75 },
+    fontSize: 12, bold: true, color: [2, 3].includes(i) ? C.text1 : C.background1, align: "center", valign: "middle", margin: 3 });
 });
 s.addText("liniguez.github.io/SpatialSplicingWorkshop", { x: 0.5, y: 3.6, w: 9, h: 0.5, isTextBox: true,
   fontSize: 16, color: C.accent1, align: "center",
   hyperlink: { url: "https://liniguez.github.io/SpatialSplicingWorkshop/" } });
 
-content("Acknowledgements & references", [
-  "Acknowledgements",
-  "References",
-  "- Lebrigand K. et al. (2023) Nucleic Acids Res 51(8):e47"], null, "");
+s = pres.addSlide({ masterName: "DARK_TEXT" });
+s.addText("Acknowledgements & references", { placeholder: "title" });
+s.addText(bullets(["Acknowledgements", "References",
+  "- Lebrigand K. et al. (2023) Nucleic Acids Res 51(8):e47"]).map(r => (r.options.color = C.background1, r)),
+  { placeholder: "body" });
+cols.forEach((c, i) => s.addShape(pres.shapes.OVAL, { x: 7.6 + i * 0.38, y: 5.0, w: 0.24, h: 0.24,
+  fill: { color: c }, line: { color: c, width: 0 } }));
 
 (async () => {
   const f = "SpatialSplicingWorkshop_slides.pptx";
