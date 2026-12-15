@@ -885,6 +885,109 @@ p_box + p_tissue
 filter(res, ID == example_id)
 ```
 
+## How does the beta-binomial test work?
+
+Take one spot: **n** reads cover the exon and **k** of them include it,
+so its PSI is k / n.
+
+1. **Binomial: every read is a coin toss.** If all the spots of a layer
+   had the same true PSI *p*, each read would include the exon with
+   probability *p*, and k ~ Binomial(n, p). The model already knows that
+   a spot with 2 reads (PSI 0, 0.5 or 1) says much less than a spot with
+   50 reads; the mean of the PSI of the spots would weigh them the same.
+2. **But spots are not identical.** The mix of cells and the capture
+   change from spot to spot, so the PSI varies more between spots of a
+   layer than coin tosses can explain (*overdispersion*). A binomial
+   model ignores this and gives p-values that are far too small.
+3. **Beta-binomial: a coin per spot.** Each spot gets its own *p*, drawn
+   from a **Beta** distribution around the mean PSI of its layer, and then
+   its reads are a binomial with that *p*. One extra parameter, the
+   dispersion, says how much the spots of a layer differ.
+4. **Regression.** As in a logistic regression, the mean PSI depends on
+   the layer on the logit scale:
+   `logit(mean PSI) = intercept + effect of the layer`.
+5. **Likelihood-ratio test.** We compare this model with one where the
+   PSI is the same in the whole tissue (`~ 1`). If the layer explains the
+   reads much better, the p-value is small.
+
+Why not a **Beta** regression on the PSI itself? The Beta models a
+proportion and not the reads behind it:
+
+|                                  | Beta              | Beta-binomial        |
+|----------------------------------|-------------------|----------------------|
+| Response                         | PSI (0 < y < 1)   | k reads out of n     |
+| Uses the depth (n)               | No                | Yes                  |
+| PSI exactly 0 or 1               | Not allowed       | No problem           |
+| Variation between spots          | Yes               | Yes (the Beta part)  |
+| Variation from few reads         | No                | Yes (the binomial)   |
+
+With the spots of *Myl6*, the binomial and the beta-binomial models:
+
+```{r bb-fit, warning = FALSE, message = FALSE}
+myl6 <- dt %>%
+    filter(ID == example_id, !is.na(layer)) %>%
+    mutate(layer = factor(layer, levels = layer_order))
+
+f1 <- cbind(n_incl, n_reads - n_incl) ~ layer
+f0 <- cbind(n_incl, n_reads - n_incl) ~ 1
+bin1 <- glmmTMB(f1, family = binomial, data = myl6)
+bin0 <- glmmTMB(f0, family = binomial, data = myl6)
+bb1 <- glmmTMB(f1, family = betabinomial, data = myl6)
+bb0 <- glmmTMB(f0, family = betabinomial, data = myl6)
+
+c(binomial = anova(bin0, bin1)$`Pr(>Chisq)`[2],
+  betabinomial = anova(bb0, bb1)$`Pr(>Chisq)`[2])
+```
+
+Both find a difference, but the binomial is far more confident. Which
+model describes the data? Let us simulate new reads for the same spots
+(same layers, same depth) from each fitted model and compare them with
+what we observed:
+
+```{r bb-simulate, fig.width = 10, fig.height = 3.5}
+set.seed(1)
+short_layer <- function(x) sub(".*\\((.*)\\)", "\\1", x)
+bind_rows(
+    mutate(myl6, Source = "Observed"),
+    mutate(myl6, Source = "Simulated: binomial",
+           n_incl = simulate(bin1)[[1]][, 1]),
+    mutate(myl6, Source = "Simulated: beta-binomial",
+           n_incl = simulate(bb1)[[1]][, 1])) %>%
+    mutate(PSI = n_incl / n_reads, Source = factor(Source, unique(Source))) %>%
+    ggplot(aes(x = layer, y = PSI, color = layer)) +
+    geom_jitter(width = 0.25, height = 0, size = 0.8) +
+    facet_wrap(~Source) +
+    scale_color_manual(values = layer_cols, guide = "none") +
+    scale_x_discrete(labels = short_layer) +
+    labs(x = NULL)
+```
+
+The binomial spots cluster tightly around the mean of each layer; the
+observed and the beta-binomial spots spread much more. The mean PSI of
+each layer estimated by the beta-binomial model, with its 95% confidence
+interval, over the spots (size: reads):
+
+```{r bb-means, fig.width = 6, fig.height = 4}
+means <- data.frame(layer = factor(layer_order, levels = layer_order))
+pred <- predict(bb1, newdata = means, type = "link", se.fit = TRUE)
+means <- mutate(means, PSI = plogis(pred$fit),
+                lo = plogis(pred$fit - 1.96 * pred$se.fit),
+                hi = plogis(pred$fit + 1.96 * pred$se.fit))
+
+ggplot(myl6, aes(x = layer, y = PSI)) +
+    geom_jitter(aes(size = n_reads, color = layer), width = 0.25,
+                height = 0, alpha = 0.5) +
+    geom_pointrange(data = means, aes(ymin = lo, ymax = hi)) +
+    scale_color_manual(values = layer_cols, guide = "none") +
+    scale_size_area(max_size = 3, name = "Reads") +
+    scale_x_discrete(labels = short_layer) +
+    labs(x = NULL)
+```
+
+> **Exercise.** Fit a Beta regression to the PSI of the spots,
+> `glmmTMB(PSI ~ layer, family = beta_family(), data = myl6)`. What
+> happens, and why? (Hint: `mean(myl6$PSI %in% c(0, 1))`.)
+
 # The exons in VastDB
 
 [VastDB](https://vastdb.crg.eu) collects the alternative splicing events
@@ -995,7 +1098,9 @@ least some layers.
 exon is specific when its PSI differs from the mean of the other layers
 by at least 20 points (`min_dPSI = 0.20`) **and** lies outside the range
 of all the other layers by at least 10 points (`min_range = 0.10`). We
-ask for the exon to be quantified in at least three other layers. We
+ask for the exon to be quantified in at least three other layers. Exons
+constitutive (PSI > 0.9) or cryptic (PSI < 0.1) in every layer are left
+out: they cannot be specific. We
 add the adjusted p-value of the beta-binomial test of the spots
 (`padj`, `NA` when the exon was not tested).
 

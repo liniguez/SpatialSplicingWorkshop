@@ -14,6 +14,8 @@ getGroupSpecificEvents(
   min_replicates_other = min_replicates,
   min_dPSI = 0.25,
   min_range = 0.15,
+  cons_psi = 0.9,
+  cryp_psi = 0.1,
   all_events = FALSE
 )
 }
@@ -37,6 +39,10 @@ groups.}
 \item{min_dPSI}{Minimum absolute difference of mean PSI (0-1 scale).}
 
 \item{min_range}{Minimum gap between the PSI ranges (0-1 scale).}
+
+\item{cons_psi, cryp_psi}{Remove the events whose PSI is above \code{cons_psi}
+(constitutive) or below \code{cryp_psi} (cryptic) in every group, as the
+classes \code{Cons} and \code{Cryp} of \code{\link[=calcPSI]{calcPSI()}}. \code{NULL} keeps them.}
 
 \item{all_events}{If \code{TRUE}, return every event and group that was tested
 (enough samples in the group and in the others), whether specific or not,
@@ -63,6 +69,11 @@ between the two ranges is at least \code{min_range}.
 }
 }
 \details{
+Events that are constitutive in every group (every PSI above \code{cons_psi})
+or cryptic in every group (every PSI below \code{cryp_psi}) are removed first:
+they cannot be specific, and they would only inflate the background of
+tested events returned with \code{all_events = TRUE}.
+
 With pseudobulk data (one PSI per layer, see \code{\link[=calcPSI]{calcPSI()}}) each group
 has a single value, so set \code{sample_col} to the group column and
 \code{min_replicates = 1}. With replicates (several samples per group) give the

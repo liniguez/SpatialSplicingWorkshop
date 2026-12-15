@@ -130,6 +130,21 @@ test_that("getGroupSpecificEvents(all_events = TRUE) keeps every tested event", 
     expect_equal(all[all$Specific, names(spec)], spec)
 })
 
+test_that("getGroupSpecificEvents drops always constitutive or cryptic events", {
+    psi <- data.frame(
+        event = rep(c("cons", "cryp", "as"), each = 4),
+        layer = rep(c("GCL", "MCL", "EPL", "GL"), 3),
+        PSI = c(0.95, 0.99, 0.92, 1, 0, 0.05, 0.02, 0.08, 0.9, 0.2, 0.25, 0.3),
+        TOTREADS = 100)
+    all <- getGroupSpecificEvents(psi, "layer", event_col = "event",
+                                  min_replicates = 1, all_events = TRUE)
+    expect_equal(unique(all$event), "as")
+    kept <- getGroupSpecificEvents(psi, "layer", event_col = "event",
+                                   min_replicates = 1, all_events = TRUE,
+                                   cons_psi = NULL, cryp_psi = NULL)
+    expect_setequal(unique(kept$event), c("cons", "cryp", "as"))
+})
+
 test_that("matchVastDB matches exons by coordinates, with alternative ends", {
     ## Columns as in EVENT_INFO-mm10.tab.gz
     vast <- data.frame(

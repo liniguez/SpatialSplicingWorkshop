@@ -7,6 +7,11 @@
 #' * the PSI values of the group and of the others do not overlap: the gap
 #'   between the two ranges is at least `min_range`.
 #'
+#' Events that are constitutive in every group (every PSI above `cons_psi`)
+#' or cryptic in every group (every PSI below `cryp_psi`) are removed first:
+#' they cannot be specific, and they would only inflate the background of
+#' tested events returned with `all_events = TRUE`.
+#'
 #' With pseudobulk data (one PSI per layer, see [calcPSI()]) each group
 #' has a single value, so set `sample_col` to the group column and
 #' `min_replicates = 1`. With replicates (several samples per group) give the
@@ -27,6 +32,9 @@
 #'   groups.
 #' @param min_dPSI Minimum absolute difference of mean PSI (0-1 scale).
 #' @param min_range Minimum gap between the PSI ranges (0-1 scale).
+#' @param cons_psi,cryp_psi Remove the events whose PSI is above `cons_psi`
+#'   (constitutive) or below `cryp_psi` (cryptic) in every group, as the
+#'   classes `Cons` and `Cryp` of [calcPSI()]. `NULL` keeps them.
 #' @param all_events If `TRUE`, return every event and group that was tested
 #'   (enough samples in the group and in the others), whether specific or not,
 #'   with a logical column `Specific`. Useful to compare the specific events
@@ -53,6 +61,7 @@ getGroupSpecificEvents <- function(psiTable, group_col, sample_col = group_col,
                                    min_replicates = 2,
                                    min_replicates_other = min_replicates,
                                    min_dPSI = 0.25, min_range = 0.15,
+                                   cons_psi = 0.9, cryp_psi = 0.1,
                                    all_events = FALSE) {
     needed <- c(group_col, sample_col, event_col, "PSI", "TOTREADS")
     missing <- setdiff(needed, colnames(psiTable))
@@ -87,6 +96,10 @@ getGroupSpecificEvents <- function(psiTable, group_col, sample_col = group_col,
                               TotReads_all = sum(TotReads)), by = "event"]
     totals <- totals[totals$nGroups >= min_groups]
     res <- lows[totals, on = "event"][by_group, on = "event", nomatch = NULL]
+    ## Always constitutive or always cryptic: min1 and max1 are the lowest and
+    ## highest PSI of the event over all the groups.
+    if (!is.null(cons_psi)) res <- res[!(res$min1 > cons_psi)]
+    if (!is.null(cryp_psi)) res <- res[!(res$max1 < cryp_psi)]
 
     ## 3. Each group against the rest.
     res[, `:=`(
