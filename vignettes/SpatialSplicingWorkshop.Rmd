@@ -941,7 +941,7 @@ c(binomial = anova(bin0, bin1)$`Pr(>Chisq)`[2],
 
 Both find a difference, but the binomial is far more confident. Which
 model describes the data? Let us simulate new reads for the same spots
-(same layers, same depth) from each fitted model and compare them with
+(same layers, same depth) from each **fitted model** and compare them with
 what we observed:
 
 ```{r bb-simulate, fig.width = 10, fig.height = 3.5}
@@ -1367,31 +1367,31 @@ PSI of the other layers: negative when the exon is more skipped there.
 We then compare the `dPSI` of microexons with that of longer exons, layer
 by layer, with a Wilcoxon rank-sum test.
 
-```{r microexon-dpsi, fig.width = 9, fig.height = 4}
-n_layers <- nlevels(psi_layer$group)
-dpsi <- psi_layer %>%
-    group_by(ID) %>%
-    filter(n() == n_layers, !all(Class == "Cons"), !all(Class == "Cryp")) %>%
-    mutate(dPSI = PSI - (sum(PSI) - PSI) / (n() - 1)) %>%
-    ungroup() %>%
-    left_join(exon_info, by = "ID") %>%
-    mutate(Exon = ifelse(microexon, "Microexon (<= 27 nt)", "Longer exon"))
-
-dpsi %>%
-    group_by(group) %>%
-    summarise(median_micro = median(dPSI[microexon]),
-              median_longer = median(dPSI[!microexon]),
-              p = wilcox.test(dPSI[microexon], dPSI[!microexon])$p.value) %>%
-    mutate(padj = p.adjust(p, "BH"))
-
-ggplot(dpsi, aes(x = group, y = dPSI, fill = Exon)) +
+```{r microexon-dpsi, fig.width = 4, fig.height = 3}
+ggplot(specific_4leng, aes(x = EnrichedGrp, y = dPSI, fill = microexon)) +
     geom_hline(yintercept = 0, linetype = "dashed") +
     geom_boxplot(outlier.shape = NA) +
     coord_cartesian(ylim = c(-0.3, 0.3)) +
-    scale_fill_manual(values = c("grey80", "#CC79A7")) +
+    scale_fill_manual(values = c("grey80", "#CC79A7"), name="Microexon") +
     labs(x = NULL, y = "dPSI (layer - other layers)", fill = NULL) +
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
+
+We need here to add a GSEA based on exons and explain what GSEA does. Plot the result on MCL and ONL layer. 
+```{r}
+library(fgsea)
+microexons<-list("MICs"=exon_info %>% filter(microexon) %>% .$ID)
+
+#Algo asi para las 5 capas 
+data<-specific_4leng %>% filter(as.numeric(EnrichedGrp )==5)
+stat<-sort(setNames(data$dPSI,data$ID))
+fgsea(microexons,stat)
+```
+
+falta un summary plot de donde se vea el NES y el pvalue
+
+
+
 
 # Who includes the microexons? Imputing with ALRA
 
@@ -1414,8 +1414,7 @@ regulators <- c("Srrm3", "Srrm4", "Ptbp1")
 reg_ids <- rownames(spe)[match(regulators, rowData(spe)$Symbol)]
 alra_genes <- union(rownames(spe)[rowData(spe)$hvg], reg_ids)
 alra <- runALRA(logcounts(spe)[alra_genes, ])
-attr(alra, "k")
-dim(alra)
+
 ```
 
 Before and after ALRA:
@@ -1445,6 +1444,7 @@ bind_rows(lapply(regulators, function(g) {
            Expression = expr_df[[paste0(g, "_ALRA")]])
 })) %>%
     filter(!is.na(Layer)) %>%
+    mutate(Gene=factor(Gene,levels=c("Srrm3","Srrm4","Ptbp1"))) %>%
     ggplot(aes(x = Layer, y = Expression, fill = Layer)) +
     geom_boxplot(outlier.size = 0.5) +
     facet_wrap(~Gene, scales = "free_y") +
