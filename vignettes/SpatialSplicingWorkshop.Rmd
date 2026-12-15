@@ -1421,21 +1421,24 @@ esea_res <- bind_rows(lapply(names(layer_stats), function(l) {
 esea_res
 ```
 
-A summary of the five layers: the NES, and the adjusted p-value on top
-of each bar.
+A summary of the five layers: the NES of the microexons in each layer,
+with its adjusted p-value. Layers with `padj < 0.1` are drawn solid.
 
-```{r gsea-summary, fig.width = 10, fig.height = 3.5}
-esea_res %>% mutate(Significance=ifelse(padj<0.1,"Enriched","ns")) %>%
-ggplot(aes(y = Layer, x = NES)) +
-    geom_point(aes(color = NES, alpha=Significance), size=4) +
+```{r gsea-summary, fig.width = 7, fig.height = 3.5}
+## A symmetric axis, wide enough for every NES.
+nes_lim <- max(2.5, abs(esea_res$NES))
+esea_res %>%
+    mutate(Significance = ifelse(padj < 0.1, "padj < 0.1", "ns")) %>%
+    ggplot(aes(x = NES, y = Layer)) +
     geom_vline(xintercept = 0) +
-    scale_alpha_manual(values = c(1,0.25)) +
-    geom_text(aes(label = paste0("padj = ", signif(padj, 2)),
-                  vjust = 2), size = 3)+
-    scale_color_gradientn(colors = paletteer_d("ggsci::default_gsea"))+
-    xlim(c(-2.5,2.5))+
-    labs(y = NULL, x = "NES of the microexons") 
-    
+    geom_point(aes(color = NES, alpha = Significance), size = 4) +
+    geom_text(aes(label = paste0("padj = ", signif(padj, 2))),
+              vjust = 2, size = 3) +
+    scale_alpha_manual(values = c(`padj < 0.1` = 1, ns = 0.25)) +
+    scale_color_gradientn(colors = paletteer_d("ggsci::default_gsea"),
+                          limits = c(-nes_lim, nes_lim)) +
+    scale_x_continuous(limits = c(-nes_lim, nes_lim)) +
+    labs(x = "NES of the microexons", y = NULL)
 ```
 
 The walk itself for the mitral cell layer and the olfactory nerve layer.
