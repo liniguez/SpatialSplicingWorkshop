@@ -1013,19 +1013,21 @@ pseudobulk of its spots), so each box shrinks to one point.
 
 ```{r specific-dummy, fig.width = 6.5, fig.height = 4}
 ## Five layers with three or four PSI values each (made up).
-dummy <- data.frame(
-    layer = rep(c("GCL+RMS", "MCL", "EPL", "GL", "ONL"), c(4, 3, 4, 3, 3)),
-    PSI = c(0.62, 0.68, 0.74, 0.70,   0.78, 0.84, 0.80,
-            0.58, 0.66, 0.63, 0.71,   0.72, 0.76, 0.69,
-            0.18, 0.26, 0.22))
-dummy$layer <- factor(dummy$layer, levels = c("GCL+RMS", "MCL", "EPL", "GL", "ONL"))
-is_onl <- dummy$layer == "ONL"
-mean_onl   <- mean(dummy$PSI[is_onl])     # Mean.PSI
-mean_other <- mean(dummy$PSI[!is_onl])    # Mean.PSI_Other
-max_onl    <- max(dummy$PSI[is_onl])
-min_other  <- min(dummy$PSI[!is_onl])
+example <- data.frame(
+    layer = rep(c("A", "B", "C", "D", "E"), c(4, 3, 4, 3, 3)),
+    PSI = c(rbeta(4, shape2 = 4,shape1 = 16),
+            rbeta(3, shape2 = 7,shape1 = 21),
+            rbeta(4, shape2 = 11,shape1 = 23),
+            rbeta(3, shape2 = 5,shape1 = 18),
+            rbeta(3, shape2 = 22,shape1 = 3)))
+example$layer <- factor(example$layer, levels = LETTERS[1:5])
+is_onl <- example$layer == "E"
+mean_onl   <- mean(example$PSI[is_onl])     # Mean.PSI
+mean_other <- mean(example$PSI[!is_onl])    # Mean.PSI_Other
+max_onl    <- max(example$PSI[is_onl])
+min_other  <- min(example$PSI[!is_onl])
 
-ggplot(dummy, aes(x = layer, y = PSI)) +
+ggplot(example, aes(x = layer, y = PSI)) +
     geom_blank() +
     ## The gap between the ONL range and the range of the other layers.
     annotate("rect", xmin = -Inf, xmax = Inf, ymin = max_onl, ymax = min_other,
@@ -1049,6 +1051,7 @@ ggplot(dummy, aes(x = layer, y = PSI)) +
     scale_y_continuous(limits = c(0, 1)) +
     coord_cartesian(xlim = c(0.6, 6.3), clip = "off") +
     labs(x = NULL, title = "A (made-up) ONL-specific exon")
+
 ```
 
 ```{r specific}
@@ -1073,7 +1076,6 @@ specific %>%
     ggplot(aes(x = EnrichedGrp, fill = Direction)) +
     geom_bar() +
     scale_fill_manual(values = c("firebrick", "royalblue")) +
-    scale_x_discrete(drop = FALSE) +
     labs(x = NULL, y = "Layer-specific exons") +
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
@@ -1123,13 +1125,21 @@ plotEvent <- function(psi_table, sce, event, group = "Layer",
         scale_color_viridis_c(limits = c(0, 1), na.value = "grey90")
     p_psi + p_map
 }
+
+
 ```
 
 We take the exon of *Grin1* that VastDB calls `MmuEX0021891`:
 
 ```{r top-event-plot, fig.width = 10, fig.height = 4.5}
 event2plot <- "Grin1:chr2:25294438-25294548"
-filter(vastdb_hits, ID == event2plot)
+vastid<-filter(vastdb_hits, ID == event2plot)
+vastid
+vastdb_url(vastid$EVENT)
+```
+
+
+```{r top-event-plot, fig.width = 10, fig.height = 4.5}
 plotEvent(psi_layer, sce_as, event2plot, colors = layer_cols)
 ```
 
@@ -1160,23 +1170,27 @@ exon_info <- as.data.frame(rowData(sce_as)) %>%
            microexon = length <= 27) %>%
     select(ID, GENE_NAME, CHROM, STRAND, start, end, length, microexon)
 
-specific_len <- specific %>%
-    distinct(ID, EnrichedGrp, dPSI) %>%
-    left_join(exon_info, by = "ID") %>%
-    mutate(Direction = ifelse(dPSI > 0, "More included", "More skipped"))
+specific_4leng <- getGroupSpecificEvents(
+    psi_layer, group_col = "group", sample_col = "group", event_col = "ID",
+    min_replicates = 1, min_replicates_other = 3,
+    min_dPSI = 0.20, min_range = 0.10, all_events = TRUE) %>%
+    left_join(select(exon_info, ID,length, microexon), by = "ID") %>%
+    filter(length<100)
+    
 ```
 
 ```{r specific-length, fig.width = 10, fig.height = 4}
-specific_len %>%
-    filter(length <= 300) %>%
-    ggplot(aes(x = length, y = dPSI, color = EnrichedGrp)) +
+specific_4leng %>%
+    arrange(Specific)%>%
+    ggplot(aes(x = length, y = dPSI, color = Specific, size=Specific)) +
     annotate("rect", xmin = 0, xmax = 27, ymin = -Inf, ymax = Inf,
              fill = "grey90") +
     geom_hline(yintercept = 0, color = "grey50") +
-    geom_point(size = 1.2, alpha = 0.8) +
-    scale_color_manual(values = layer_cols, guide = "none") +
+    geom_point(alpha = 0.8) +
+    scale_color_manual(values = c("TRUE"="firebrick", "FALSE"="gray30"), guide = "none") +
+    scale_size_manual(values = c("TRUE"=0.8, "FALSE"=0.2), guide = "none") +
     facet_wrap(~EnrichedGrp, nrow = 1, labeller = label_wrap_gen(15)) +
-    labs(x = "Exon length (nt, up to 300; grey: microexons)",
+    labs(x = "Exon length (nt, up to 150; grey: microexons)",
          y = "dPSI (layer - other layers)")
 ```
 
@@ -1188,43 +1202,23 @@ all the exons that could have been found? With `all_events = TRUE`,
 Fisher's exact test on the two-by-two table microexon × specific:
 
 ```{r microexon-enrichment}
-tested <- getGroupSpecificEvents(
-    psi_layer, group_col = "group", sample_col = "group", event_col = "ID",
-    min_replicates = 1, min_replicates_other = 3,
-    min_dPSI = 0.20, min_range = 0.10, all_events = TRUE) %>%
-    left_join(select(exon_info, ID, microexon), by = "ID") %>%
-    filter(!is.na(microexon))
-
-micro_enrich <- tested %>%
+micro_enrich <- specific_4leng %>%
     group_by(EnrichedGrp) %>%
     summarise(tested = n(), specific = sum(Specific),
               micro_specific = sum(microexon & Specific),
               micro_pct_specific = 100 * mean(microexon[Specific]),
               micro_pct_tested = 100 * mean(microexon),
               OR = fisher.test(table(microexon, Specific))$estimate,
-              p = fisher.test(table(microexon, Specific))$p.value) %>%
-    mutate(padj = p.adjust(p, "BH"))
+              p.value = fisher.test(table(microexon, Specific))$p.value) 
 micro_enrich
-```
-
-```{r microexon-enrichment-plot, fig.width = 7, fig.height = 3.5}
-micro_enrich %>%
-    mutate(label = paste0("padj = ", signif(padj, 2))) %>%
-    ggplot(aes(x = EnrichedGrp, y = OR, fill = EnrichedGrp)) +
-    geom_col(show.legend = FALSE) +
-    geom_hline(yintercept = 1, linetype = "dashed") +
-    geom_text(aes(label = label), vjust = -0.4, size = 3) +
-    scale_fill_manual(values = layer_cols) +
-    scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
-    labs(x = NULL, y = "Odds ratio (microexons among specific exons)") +
-    theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
 And, layer by layer, are the specific microexons more included or more
 skipped than the longer specific exons?
 
 ```{r microexon-direction, fig.width = 9, fig.height = 3.5}
-specific_len %>%
+specific %>%
+    left_join(select(exon_info, ID,length, microexon), by = "ID") %>%
     group_by(EnrichedGrp) %>%
     summarise(micro_included = sum(microexon & dPSI > 0),
               micro_skipped = sum(microexon & dPSI < 0),
@@ -1234,7 +1228,9 @@ specific_len %>%
                                        longer_included, longer_skipped),
                                      2))$p.value)
 
-specific_len %>%
+specific %>%
+    left_join(select(exon_info, ID,length, microexon), by = "ID") %>%
+    mutate(Direction = ifelse(dPSI > 0, "More included", "More skipped"))%>%
     mutate(Exon = ifelse(microexon, "Microexons", "Longer exons")) %>%
     ggplot(aes(x = EnrichedGrp, fill = Direction)) +
     geom_bar(position = "fill") +

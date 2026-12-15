@@ -3,7 +3,7 @@ Title: Alternative Splicing in Space with Long-Read Spatial Transcriptomics
 Version: 0.2.0
 Authors@R:
     person("Luis P.", "Iñiguez", role = c("aut", "cre"),
-           email = "maintainer@example.org")
+           email = "inigulu@gmail.com")
 Description: A Bioconductor workshop on alternative splicing in spatial
     transcriptomics. It starts from Visium libraries sequenced with Oxford
     Nanopore long reads and processed with the LiteraC pipeline: it reviews
