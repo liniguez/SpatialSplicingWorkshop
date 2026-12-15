@@ -13,7 +13,8 @@ getGroupSpecificEvents(
   min_replicates = 2,
   min_replicates_other = min_replicates,
   min_dPSI = 0.25,
-  min_range = 0.15
+  min_range = 0.15,
+  all_events = FALSE
 )
 }
 \arguments{
@@ -36,6 +37,11 @@ groups.}
 \item{min_dPSI}{Minimum absolute difference of mean PSI (0-1 scale).}
 
 \item{min_range}{Minimum gap between the PSI ranges (0-1 scale).}
+
+\item{all_events}{If \code{TRUE}, return every event and group that was tested
+(enough samples in the group and in the others), whether specific or not,
+with a logical column \code{Specific}. Useful to compare the specific events
+with all the events that could have been found.}
 }
 \value{
 A tibble with one row per specific event and group: the event
@@ -43,6 +49,8 @@ identifier (named as \code{event_col}), \code{EnrichedGrp}, \code{Mean.PSI} of t
 and \code{Mean.PSI_Other}, \code{dPSI} (group - others; positive means more
 inclusion in the group), \code{RangeGap}, the reads (\code{TotReads},
 \code{TotReads_Other}) and the samples (\code{N.Reps}, \code{N.Reps_Other}) of each side.
+With \code{all_events = TRUE}, one row per tested event and group, plus the
+column \code{Specific}.
 }
 \description{
 Compares every group (for example a tissue layer) with all the other groups

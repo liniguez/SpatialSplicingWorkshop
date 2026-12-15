@@ -115,6 +115,21 @@ test_that("getGroupSpecificEvents handles replicates and ties", {
     expect_equal(res$TotReads_Other, 200)
 })
 
+test_that("getGroupSpecificEvents(all_events = TRUE) keeps every tested event", {
+    psi <- data.frame(
+        event = rep(c("ex1", "ex2"), each = 4),
+        layer = rep(c("GCL", "MCL", "EPL", "GL"), 2),
+        PSI = c(0.9, 0.2, 0.25, 0.3, 0.5, 0.55, 0.45, 0.5),
+        TOTREADS = 100)
+    spec <- getGroupSpecificEvents(psi, "layer", event_col = "event",
+                                   min_replicates = 1)
+    all <- getGroupSpecificEvents(psi, "layer", event_col = "event",
+                                  min_replicates = 1, all_events = TRUE)
+    expect_equal(nrow(all), 8)
+    expect_type(all$Specific, "logical")
+    expect_equal(all[all$Specific, names(spec)], spec)
+})
+
 test_that("matchVastDB matches exons by coordinates, with alternative ends", {
     ## Columns as in EVENT_INFO-mm10.tab.gz
     vast <- data.frame(

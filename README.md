@@ -7,24 +7,32 @@ We start from the output of the **LiteraC** long-read pipeline, review its
 quality control and build a `SpatialExperiment` from its gene counts. We look
 for the layers of a mouse olfactory bulb section three ways: as if the spots
 were single cells (UMAP and graph clustering), with the spatial clustering of
-BANKSY, and with the authors' annotation. Finally we compute the percent
-spliced in (PSI) of every exon per layer from the per-spot splicing counts,
-link the exons to VastDB, and find exons whose inclusion sets one layer apart.
+BANKSY, and with the authors' annotation. From the per-spot splicing counts we
+compute the percent spliced in (PSI) of every exon per spot and per layer,
+test for differences between layers, link the exons to VastDB and find exons
+whose inclusion sets one layer apart. We then ask whether microexons are
+enriched among the layer-specific exons and skipped in the outer layer, and
+impute the expression of their regulators (*Srrm3*, *Srrm4*, *Ptbp1*) with
+ALRA. The section of the bulb comes from Lebrigand *et al.* (2023).
 
 * Workshop page: <https://liniguez.github.io/SpatialSplicingWorkshop>
 * Workshop document: [`vignettes/SpatialSplicingWorkshop.Rmd`](vignettes/SpatialSplicingWorkshop.Rmd)
+* Introductory slides: [`slides/SpatialSplicingWorkshop_slides.pptx`](slides/SpatialSplicingWorkshop_slides.pptx)
 
 ## Outline
 
-| Activity                                                        | Time   |
-|-----------------------------------------------------------------|--------|
-| Introduction: splicing, Visium and long reads                   | 10 min |
-| LiteraC: the pipeline and its quality control                   | 15 min |
-| A `SpatialExperiment` and spot QC                               | 10 min |
-| Finding the layers: single-cell style, BANKSY, authors' layers  | 20 min |
-| Splicing counts: from reads per spot to PSI per layer, VastDB   | 15 min |
-| Layer-specific exons and a permutation control                  | 15 min |
-| Wrap-up and questions                                           |  5 min |
+| Activity                                                       | Time        |
+|----------------------------------------------------------------|-------------|
+| Introduction: splicing, Visium and long reads                  | 10 min      |
+| LiteraC: the pipeline and its quality control                  | 15 min      |
+| A `SpatialExperiment` and spot QC                              | 10 min      |
+| Finding the layers: single-cell style, BANKSY, authors' layers | 20 min      |
+| Splicing per spot: sparse counts, classes, beta-binomial test  | 20 min      |
+| VastDB, PSI per layer and layer-specific exons                 | 15 min      |
+| Microexons per layer and ALRA imputation                       | 15 min      |
+| RNA-binding motifs                                             | 10 min      |
+| Wrap-up and questions                                          | 5 min       |
+| **Total**                                                      | **120 min** |
 
 ## Run the workshop
 

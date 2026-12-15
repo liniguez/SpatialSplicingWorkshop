@@ -27,12 +27,18 @@
 #'   groups.
 #' @param min_dPSI Minimum absolute difference of mean PSI (0-1 scale).
 #' @param min_range Minimum gap between the PSI ranges (0-1 scale).
+#' @param all_events If `TRUE`, return every event and group that was tested
+#'   (enough samples in the group and in the others), whether specific or not,
+#'   with a logical column `Specific`. Useful to compare the specific events
+#'   with all the events that could have been found.
 #'
 #' @return A tibble with one row per specific event and group: the event
 #'   identifier (named as `event_col`), `EnrichedGrp`, `Mean.PSI` of the group
 #'   and `Mean.PSI_Other`, `dPSI` (group - others; positive means more
 #'   inclusion in the group), `RangeGap`, the reads (`TotReads`,
 #'   `TotReads_Other`) and the samples (`N.Reps`, `N.Reps_Other`) of each side.
+#'   With `all_events = TRUE`, one row per tested event and group, plus the
+#'   column `Specific`.
 #' @export
 #' @examples
 #' psi <- data.frame(
@@ -46,7 +52,8 @@ getGroupSpecificEvents <- function(psiTable, group_col, sample_col = group_col,
                                    event_col = "ID", min_groups = 2,
                                    min_replicates = 2,
                                    min_replicates_other = min_replicates,
-                                   min_dPSI = 0.25, min_range = 0.15) {
+                                   min_dPSI = 0.25, min_range = 0.15,
+                                   all_events = FALSE) {
     needed <- c(group_col, sample_col, event_col, "PSI", "TOTREADS")
     missing <- setdiff(needed, colnames(psiTable))
     if (length(missing)) {
@@ -94,9 +101,10 @@ getGroupSpecificEvents <- function(psiTable, group_col, sample_col = group_col,
     ## A value exactly on a threshold passes, whatever the rounding.
     tol <- sqrt(.Machine$double.eps)
     res <- res[res$N.Reps >= min_replicates &
-                   res$N.Reps_Other >= max(1, min_replicates_other) &
-                   !is.na(res$RangeGap) & res$RangeGap >= min_range - tol &
-                   abs(res$dPSI) >= min_dPSI - tol]
+                   res$N.Reps_Other >= max(1, min_replicates_other)]
+    specific <- !is.na(res$RangeGap) & res$RangeGap >= min_range - tol &
+        abs(res$dPSI) >= min_dPSI - tol
+    if (!all_events) res <- res[specific]
 
     out <- tibble::tibble(
         event = res$event,
@@ -105,6 +113,7 @@ getGroupSpecificEvents <- function(psiTable, group_col, sample_col = group_col,
         dPSI = res$dPSI, RangeGap = res$RangeGap,
         TotReads = res$TotReads, TotReads_Other = res$TotReads_Other,
         N.Reps = res$N.Reps, N.Reps_Other = res$N.Reps_Other)
+    if (all_events) out$Specific <- specific
     out <- out[order(out$EnrichedGrp, out[[1]]), ]
     names(out)[1] <- event_col
     out
