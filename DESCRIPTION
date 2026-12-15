@@ -9,9 +9,10 @@ Description: A Bioconductor workshop on alternative splicing in spatial
     Nanopore long reads and processed with the LiteraC pipeline: it reviews
     the pipeline's quality control, builds a SpatialExperiment from its gene
     counts, contrasts a non-spatial clustering with BANKSY spatial domains and
-    the published layers, and measures exon inclusion per layer from the
-    per-spot splicing counts, to find exons whose inclusion sets one layer
-    apart.
+    the published layers, and measures exon inclusion per spot and per
+    layer from the splicing counts, to find exons whose inclusion sets one
+    layer apart. It then looks at microexons in those layers and at the
+    expression of their regulators.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends:
@@ -36,6 +37,7 @@ Suggests:
     Banksy (>= 1.10.0),
     BiocStyle,
     bluster,
+    fgsea,
     ggplot2,
     glmmTMB,
     knitr,

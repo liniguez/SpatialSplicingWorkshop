@@ -51,10 +51,12 @@ the library is good enough for splicing analysis. We then look for the
 layers of the tissue three ways: as if the spots were single cells, with
 the spatial clustering of BANKSY, and with the authors' annotation.
 Then we measure exon inclusion (PSI) per spot and per layer, test which
-exons change between layers, and compare them with VastDB. Finally we
-ask whether microexons are skipped in the outer layer, relate that to
-the expression of their regulators imputed with ALRA, and end with what
-else can be done with a list of regulated exons.
+exons change between layers, compare them with VastDB, and find the
+exons whose inclusion sets one layer apart. Finally we ask whether
+microexons are enriched among those exons and skipped in the outer
+layer (with a Fisher's test and an exon set enrichment analysis), relate
+that to the expression of their regulators imputed with ALRA, and end
+with what else can be done with a list of regulated exons.
 
 ## Prerequisites
 
@@ -95,8 +97,8 @@ with the instructor in the RStudio session of the workshop container
 ## R / Bioconductor packages used
 
 `SpatialExperiment`, `SingleCellExperiment`, `scrapper`, `scater`,
-`bluster`, `Banksy`, `anndataR`, `glmmTMB`, `ggplot2`, `dplyr`,
-`paletteer`, and this workshop package, `SpatialSplicingWorkshop`, which
+`bluster`, `Banksy`, `anndataR`, `Matrix`, `glmmTMB`, `fgsea`,
+`ggplot2`, `patchwork`, `dplyr`, `paletteer`, and this workshop package, `SpatialSplicingWorkshop`, which
 holds the helper functions.
 
 The colour palettes come from `paletteer` (Hvitfeldt, 2021), which
@@ -108,7 +110,7 @@ of the R Graph Gallery.
 ## Time outline
 
 | Activity                                                       | Time       |
-|----------------------------------------------------------|--------------|
+|----------------------------------------------------------------|-------------|
 | Introduction: splicing, Visium and long reads                  | 10 min     |
 | LiteraC: the pipeline and its quality control                  | 15 min     |
 | A `SpatialExperiment` and spot QC                              | 10 min     |
@@ -142,8 +144,10 @@ of the R Graph Gallery.
 - Test whether the inclusion of an exon changes between layers, using
   the PSI of every spot.
 - Find layer-specific exons from the PSI pooled per layer.
-- Test whether microexons are skipped in a layer, and relate it to the
-  expression of their regulators after imputation with ALRA.
+- Test whether microexons are enriched among layer-specific exons and
+  skipped in a layer (Fisher's test and exon set enrichment analysis),
+  and relate it to the expression of their regulators after imputation
+  with ALRA.
 - Know the next analyses that start from a list of regulated exons.
 
 # Introduction: splicing, Visium and long reads
@@ -787,10 +791,10 @@ events4testing <- summaryBCpsi %>%
     reframe(LayersQuantified = n())
 
 ggplot(events4testing, aes(x = "")) +
-    geom_bar(aes(fill=factor(LayersQuantified))) +
-    scale_fill_paletteer_d("PNWColors::Sunset2", name="Layers")+
-    labs(y = "Exons")+
-  theme(axis.title.x = element_blank())
+    geom_bar(aes(fill = factor(LayersQuantified))) +
+    scale_fill_paletteer_d("PNWColors::Sunset2", name = "Layers") +
+    labs(y = "Exons") +
+    theme(axis.title.x = element_blank())
 ```
 
 ## Does the inclusion change between layers?
@@ -984,7 +988,7 @@ ggplot(myl6, aes(x = layer, y = PSI)) +
     labs(x = NULL)
 ```
 
-> **Exercise.** Fit a Beta regression to the PSI of the spots,
+> **Exercise 3.** Fit a Beta regression to the PSI of the spots,
 > `glmmTMB(PSI ~ layer, family = beta_family(), data = myl6)`. What
 > happens, and why? (Hint: `mean(myl6$PSI %in% c(0, 1))`.)
 
@@ -1057,9 +1061,9 @@ vastdb_url <- function(id) paste0("https://vastdb.crg.eu/event/", id, "@mm10")
 Which VastDB event is our *Myl6* exon?
 
 ```{r vastdb-example}
-example <- filter(vastdb_hits, ID == example_id)
-example
-vastdb_url(example$EVENT)
+myl6_vastdb <- filter(vastdb_hits, ID == example_id)
+myl6_vastdb
+vastdb_url(myl6_vastdb$EVENT)
 ```
 
 Open [its VastDB page](https://vastdb.crg.eu/event/MmuEX0002697@mm10)
@@ -1100,8 +1104,7 @@ by at least 20 points (`min_dPSI = 0.20`) **and** lies outside the range
 of all the other layers by at least 10 points (`min_range = 0.10`). We
 ask for the exon to be quantified in at least three other layers. Exons
 constitutive (PSI > 0.9) or cryptic (PSI < 0.1) in every layer are left
-out: they cannot be specific. We
-add the adjusted p-value of the beta-binomial test of the spots
+out: they cannot be specific. We add the adjusted p-value of the beta-binomial test of the spots
 (`padj`, `NA` when the exon was not tested).
 
 What does a layer-specific exon look like? The figure below is made up:
@@ -1121,21 +1124,22 @@ pseudobulk of its spots), so each box shrinks to one point.
 ```{r specific-dummy, fig.width = 6.5, fig.height = 4}
 ## Five layers with three or four PSI values each (made up).
 set.seed(31416)
-example <- data.frame(
+toy_exon <- data.frame(
     layer = rep(c("A", "B", "C", "D", "E"), c(4, 3, 4, 3, 3)),
-    PSI = c(rbeta(4, shape2 = 4,shape1 = 16),
-            rbeta(3, shape2 = 7,shape1 = 21),
-            rbeta(4, shape2 = 11,shape1 = 23),
-            rbeta(3, shape2 = 5,shape1 = 18),
-            rbeta(3, shape2 = 22,shape1 = 3)))
-example$layer <- factor(example$layer, levels = LETTERS[1:5])
-is_onl <- example$layer == "E"
-mean_onl   <- mean(example$PSI[is_onl])     # Mean.PSI
-mean_other <- mean(example$PSI[!is_onl])    # Mean.PSI_Other
-max_onl    <- max(example$PSI[is_onl])
-min_other  <- min(example$PSI[!is_onl])
+    PSI = c(rbeta(4, shape1 = 16, shape2 = 4),
+            rbeta(3, shape1 = 21, shape2 = 7),
+            rbeta(4, shape1 = 23, shape2 = 11),
+            rbeta(3, shape1 = 18, shape2 = 5),
+            rbeta(3, shape1 = 3, shape2 = 22)))
+toy_exon$layer <- factor(toy_exon$layer, levels = LETTERS[1:5])
+## Layer E plays the ONL.
+is_onl <- toy_exon$layer == "E"
+mean_onl   <- mean(toy_exon$PSI[is_onl])     # Mean.PSI
+mean_other <- mean(toy_exon$PSI[!is_onl])    # Mean.PSI_Other
+max_onl    <- max(toy_exon$PSI[is_onl])
+min_other  <- min(toy_exon$PSI[!is_onl])
 
-ggplot(example, aes(x = layer, y = PSI)) +
+ggplot(toy_exon, aes(x = layer, y = PSI)) +
     geom_blank() +
     ## The gap between the ONL range and the range of the other layers.
     annotate("rect", xmin = -Inf, xmax = Inf, ymin = max_onl, ymax = min_other,
@@ -1159,7 +1163,6 @@ ggplot(example, aes(x = layer, y = PSI)) +
     scale_y_continuous(limits = c(0, 1)) +
     coord_cartesian(xlim = c(0.6, 6.3), clip = "off") +
     labs(x = NULL, title = "A (made-up) ONL-specific exon")
-
 ```
 
 ```{r specific}
@@ -1233,25 +1236,22 @@ plotEvent <- function(psi_table, sce, event, group = "Layer",
         scale_color_viridis_c(limits = c(0, 1), na.value = "grey90")
     p_psi + p_map
 }
-
-
 ```
 
 We take the exon of *Grin1* that VastDB calls `MmuEX0021891`:
 
 ```{r top-event-vastdb}
 event2plot <- "Grin1:chr2:25294438-25294548"
-vastid<-filter(vastdb_hits, ID == event2plot)
-vastid
-vastdb_url(vastid$EVENT)
+grin1_vastdb <- filter(vastdb_hits, ID == event2plot)
+grin1_vastdb
+vastdb_url(grin1_vastdb$EVENT)
 ```
-
 
 ```{r top-event-plot, fig.width = 10, fig.height = 4.5}
 plotEvent(psi_layer, sce_as, event2plot, colors = layer_cols)
 ```
 
-> **Exercise 3.** Look at the exons of *Grin1*, *Tsen2* or *Cd47* in
+> **Exercise 4.** Look at the exons of *Grin1*, *Tsen2* or *Cd47* in
 > `specific` (hint: `filter(specific, grepl("^Grin1:", ID))`). In
 > which layer are they different, are they more included or skipped
 > there, and what does VastDB say about them? Draw them with
@@ -1259,7 +1259,7 @@ plotEvent(psi_layer, sce_as, event2plot, colors = layer_cols)
 
 # Microexons
 
-**Microexons** are exons of 3 to 27 nucleotides. Many of them are
+**Microexons** are exons of at most 27 nucleotides. Many of them are
 included only in neurons, where the splicing factors SRRM4 (nSR100) and
 SRRM3 recognise them; elsewhere they are skipped. Are they among the
 layer-specific exons?
@@ -1289,24 +1289,26 @@ specific_4leng <- getGroupSpecificEvents(
     psi_layer, group_col = "group", sample_col = "group", event_col = "ID",
     min_replicates = 1, min_replicates_other = 3,
     min_dPSI = 0.20, min_range = 0.10, all_events = TRUE) %>%
-    left_join(select(exon_info, ID,length, microexon), by = "ID") 
-    
+    left_join(select(exon_info, ID, length, microexon), by = "ID")
 ```
 
 ```{r specific-length, fig.width = 10, fig.height = 4}
+## The specific exons are drawn last, on top.
 specific_4leng %>%
-    filter(length<100) %>%
-    arrange(Specific)%>%
-    ggplot(aes(x = length, y = dPSI, color = Specific, size=Specific)) +
+    filter(length < 100) %>%
+    arrange(Specific) %>%
+    ggplot(aes(x = length, y = dPSI, color = Specific, size = Specific)) +
     annotate("rect", xmin = 0, xmax = 27, ymin = -Inf, ymax = Inf,
              fill = "grey90") +
     geom_hline(yintercept = 0, color = "grey50") +
     geom_point(alpha = 0.8) +
-    scale_color_manual(values = c("TRUE"="firebrick", "FALSE"="gray30"), guide = "none") +
-    scale_size_manual(values = c("TRUE"=0.8, "FALSE"=0.2), guide = "none") +
+    scale_color_manual(values = c("TRUE" = "firebrick", "FALSE" = "grey30"),
+                       guide = "none") +
+    scale_size_manual(values = c("TRUE" = 0.8, "FALSE" = 0.2), guide = "none") +
     facet_wrap(~EnrichedGrp, nrow = 1, labeller = label_wrap_gen(15)) +
-    labs(x = "Exon length (nt, below 100; grey: microexons)",
-         y = "dPSI (layer - other layers)")
+    labs(x = "Exon length (nt, below 100; grey band: microexons)",
+         y = "dPSI (layer - other layers)",
+         title = "All tested exons (red: layer-specific)")
 ```
 
 Are microexons more frequent among the layer-specific exons than among
@@ -1323,7 +1325,7 @@ micro_enrich <- specific_4leng %>%
               micro_specific = sum(microexon & Specific),
               micro_pct_specific = 100 * mean(microexon[Specific]),
               micro_pct_tested = 100 * mean(microexon),
-              p.value = fisher.test(table(microexon, Specific))$p.value) 
+              p.value = fisher.test(table(microexon, Specific))$p.value)
 micro_enrich
 ```
 
@@ -1332,7 +1334,7 @@ skipped than the longer specific exons?
 
 ```{r microexon-direction, fig.width = 4, fig.height = 4}
 specific %>%
-    left_join(select(exon_info, ID,length, microexon), by = "ID") %>%
+    left_join(select(exon_info, ID, microexon), by = "ID") %>%
     group_by(EnrichedGrp) %>%
     summarise(micro_included = sum(microexon & dPSI > 0),
               micro_skipped = sum(microexon & dPSI < 0),
@@ -1343,9 +1345,9 @@ specific %>%
                                      2))$p.value)
 
 specific %>%
-    left_join(select(exon_info, ID,length, microexon), by = "ID") %>%
-    mutate(Direction = ifelse(dPSI > 0, "More included", "More skipped"))%>%
-    mutate(Exon = ifelse(microexon, "Microexons", "Longer exons")) %>%
+    left_join(select(exon_info, ID, microexon), by = "ID") %>%
+    mutate(Direction = ifelse(dPSI > 0, "More included", "More skipped"),
+           Exon = ifelse(microexon, "Microexons", "Longer exons")) %>%
     ggplot(aes(x = EnrichedGrp, fill = Direction)) +
     geom_bar(position = "fill") +
     facet_grid(Exon~.) +
@@ -1361,37 +1363,92 @@ the axons of the olfactory neurons and of glial cells (olfactory
 ensheathing cells), with few neuronal cell bodies. Beyond the
 layer-specific exons, are microexons skipped there in general?
 
-We take the exons quantified in every layer and not constitutive (or
-cryptic) in all of them. For each layer, `dPSI` is its PSI minus the mean
-PSI of the other layers: negative when the exon is more skipped there.
-We then compare the `dPSI` of microexons with that of longer exons, layer
-by layer, with a Wilcoxon rank-sum test.
+`specific_4leng` holds every exon tested in each layer, specific or not,
+with its `dPSI`: the PSI of the layer minus the mean PSI of the other
+layers, negative when the exon is more skipped there. The `dPSI` of
+microexons and of longer exons, layer by layer:
 
-```{r microexon-dpsi, fig.width = 4, fig.height = 3}
+```{r microexon-dpsi, fig.width = 7, fig.height = 3.5}
 ggplot(specific_4leng, aes(x = EnrichedGrp, y = dPSI, fill = microexon)) +
     geom_hline(yintercept = 0, linetype = "dashed") +
     geom_boxplot(outlier.shape = NA) +
     coord_cartesian(ylim = c(-0.3, 0.3)) +
-    scale_fill_manual(values = c("grey80", "#CC79A7"), name="Microexon") +
-    labs(x = NULL, y = "dPSI (layer - other layers)", fill = NULL) +
+    scale_fill_manual(values = c(`FALSE` = "grey80", `TRUE` = "#CC79A7"),
+                      name = "Microexon") +
+    labs(x = NULL, y = "dPSI (layer - other layers)") +
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
-We need here to add a GSEA based on exons and explain what GSEA does. Plot the result on MCL and ONL layer. 
-```{r}
-library(fgsea)
-microexons<-list("MICs"=exon_info %>% filter(microexon) %>% .$ID)
+### Exon set enrichment analysis
 
-#Algo asi para las 5 capas 
-data<-specific_4leng %>% filter(as.numeric(EnrichedGrp )==5)
-stat<-sort(setNames(data$dPSI,data$ID))
-fgsea(microexons,stat)
+The Fisher's test above needs a threshold: an exon is specific or not.
+**Gene set enrichment analysis** (GSEA) does without it. It is usually
+run on genes, but works the same on exons:
+
+1. **Rank** all the tested exons of a layer by their `dPSI`, from the
+   most included in that layer to the most skipped.
+2. **Walk down the ranking** with a running score that goes up at each
+   exon of the set (here, the microexons) and down at every other exon.
+   The *enrichment score* (ES) is the largest distance from zero that
+   the walk reaches.
+3. **Compare with chance.** The same walk with random sets of exons of
+   the same size gives the p-value. The *normalised enrichment score*
+   (NES) is the ES divided by the mean ES of the random sets, so that
+   different sets and layers can be compared.
+
+A **positive NES** means that the microexons gather at the top of the
+ranking (more included in that layer than in the others); a **negative
+NES**, at the bottom (more skipped). We use `fgsea`, a fast
+implementation (Korotkevich *et al.*, 2021, bioRxiv,
+doi: [10.1101/060012](https://doi.org/10.1101/060012)).
+
+```{r gsea}
+library(fgsea)
+exon_sets <- list(Microexons = exon_info$ID[exon_info$microexon])
+
+## One ranking per layer: the dPSI of every exon tested there.
+layer_stats <- lapply(split(specific_4leng, specific_4leng$EnrichedGrp),
+                      function(d) setNames(d$dPSI, d$ID))
+
+set.seed(1)
+gsea <- bind_rows(lapply(names(layer_stats), function(l) {
+    res_l <- fgsea(exon_sets, layer_stats[[l]], minSize = 10)
+    tibble(Layer = l, size = res_l$size, ES = res_l$ES,
+           NES = res_l$NES, pval = res_l$pval)
+})) %>%
+    mutate(Layer = factor(Layer, levels = layer_order),
+           padj = p.adjust(pval, "BH"))
+gsea
 ```
 
-falta un summary plot de donde se vea el NES y el pvalue
+A summary of the five layers: the NES, and the adjusted p-value on top
+of each bar.
 
+```{r gsea-summary, fig.width = 6, fig.height = 3.5}
+ggplot(gsea, aes(x = Layer, y = NES, fill = Layer)) +
+    geom_col(show.legend = FALSE) +
+    geom_hline(yintercept = 0) +
+    geom_text(aes(label = paste0("padj = ", signif(padj, 2)),
+                  vjust = ifelse(NES > 0, -0.4, 1.3)), size = 3) +
+    scale_fill_manual(values = layer_cols) +
+    scale_y_continuous(expand = expansion(mult = 0.2)) +
+    labs(x = NULL, y = "NES of the microexons") +
+    theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
 
+The walk itself for the mitral cell layer and the olfactory nerve layer.
+Each tick at the bottom is a microexon in the ranking (left: more
+included in the layer; right: more skipped); the green line is the
+running score.
 
+```{r gsea-walks, fig.width = 10, fig.height = 3.5}
+gsea_layers <- c("Mitral Cell Layer (MCL)", "Olfactory Nerve Layer (ONL)")
+wrap_plots(lapply(gsea_layers, function(l) {
+    plotEnrichment(exon_sets$Microexons, layer_stats[[l]]) +
+        labs(title = l, x = "Rank of the exon (by dPSI)",
+             y = "Enrichment score")
+}))
+```
 
 # Who includes the microexons? Imputing with ALRA
 
@@ -1414,7 +1471,6 @@ regulators <- c("Srrm3", "Srrm4", "Ptbp1")
 reg_ids <- rownames(spe)[match(regulators, rowData(spe)$Symbol)]
 alra_genes <- union(rownames(spe)[rowData(spe)$hvg], reg_ids)
 alra <- runALRA(logcounts(spe)[alra_genes, ])
-
 ```
 
 Before and after ALRA:
@@ -1444,7 +1500,7 @@ bind_rows(lapply(regulators, function(g) {
            Expression = expr_df[[paste0(g, "_ALRA")]])
 })) %>%
     filter(!is.na(Layer)) %>%
-    mutate(Gene=factor(Gene,levels=c("Srrm3","Srrm4","Ptbp1"))) %>%
+    mutate(Gene = factor(Gene, levels = regulators)) %>%
     ggplot(aes(x = Layer, y = Expression, fill = Layer)) +
     geom_boxplot(outlier.size = 0.5) +
     facet_wrap(~Gene, scales = "free_y") +
@@ -1453,7 +1509,7 @@ bind_rows(lapply(regulators, function(g) {
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
-> **Exercise 4.** Compare the share of spots with *Srrm4* above zero in
+> **Exercise 5.** Compare the share of spots with *Srrm4* above zero in
 > each layer before (`expr_df$Srrm4_raw`) and after ALRA
 > (`expr_df$Srrm4_ALRA`). Why could imputation also mislead us?
 
@@ -1481,10 +1537,10 @@ set, such as the exons tested that did not change (from
   shows the predicted impact of its events on the protein.
 - **Gene Ontology.** Enrichment of the genes with layer-specific exons,
   against all the genes with tested exons as background (for example
-  with `clusterProfiler` or `goseq`).
+  with `clusterProfiler` or `goseq`), or a GSEA on the genes ranked by
+  the `dPSI` of their exons, as we did for the microexons.
 
 # Session info
-
 
 ```{r session-info}
 sessionInfo()

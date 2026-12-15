@@ -11,8 +11,8 @@ BANKSY, and with the authors' annotation. From the per-spot splicing counts we
 compute the percent spliced in (PSI) of every exon per spot and per layer,
 test for differences between layers, link the exons to VastDB and find exons
 whose inclusion sets one layer apart. We then ask whether microexons are
-enriched among the layer-specific exons and skipped in the outer layer, and
-impute the expression of their regulators (*Srrm3*, *Srrm4*, *Ptbp1*) with
+enriched among the layer-specific exons and skipped in the outer layer
+(Fisher's test and an exon set enrichment analysis), and impute the expression of their regulators (*Srrm3*, *Srrm4*, *Ptbp1*) with
 ALRA. The section of the bulb comes from Lebrigand *et al.* (2023).
 
 * Workshop page: <https://liniguez.github.io/SpatialSplicingWorkshop>
