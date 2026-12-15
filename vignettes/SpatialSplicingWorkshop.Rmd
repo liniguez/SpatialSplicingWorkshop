@@ -1015,7 +1015,7 @@ pseudobulk of its spots), so each box shrinks to one point.
 
 ```{r specific-dummy, fig.width = 6.5, fig.height = 4}
 ## Five layers with three or four PSI values each (made up).
-set.seed(7)
+set.seed(31416)
 example <- data.frame(
     layer = rep(c("A", "B", "C", "D", "E"), c(4, 3, 4, 3, 3)),
     PSI = c(rbeta(4, shape2 = 4,shape1 = 16),
@@ -1184,13 +1184,13 @@ specific_4leng <- getGroupSpecificEvents(
     psi_layer, group_col = "group", sample_col = "group", event_col = "ID",
     min_replicates = 1, min_replicates_other = 3,
     min_dPSI = 0.20, min_range = 0.10, all_events = TRUE) %>%
-    left_join(select(exon_info, ID,length, microexon), by = "ID") %>%
-    filter(length<100)
+    left_join(select(exon_info, ID,length, microexon), by = "ID") 
     
 ```
 
 ```{r specific-length, fig.width = 10, fig.height = 4}
 specific_4leng %>%
+    filter(length<100) %>%
     arrange(Specific)%>%
     ggplot(aes(x = length, y = dPSI, color = Specific, size=Specific)) +
     annotate("rect", xmin = 0, xmax = 27, ymin = -Inf, ymax = Inf,
@@ -1218,7 +1218,6 @@ micro_enrich <- specific_4leng %>%
               micro_specific = sum(microexon & Specific),
               micro_pct_specific = 100 * mean(microexon[Specific]),
               micro_pct_tested = 100 * mean(microexon),
-              OR = fisher.test(table(microexon, Specific))$estimate,
               p.value = fisher.test(table(microexon, Specific))$p.value) 
 micro_enrich
 ```
@@ -1226,7 +1225,7 @@ micro_enrich
 And, layer by layer, are the specific microexons more included or more
 skipped than the longer specific exons?
 
-```{r microexon-direction, fig.width = 9, fig.height = 3.5}
+```{r microexon-direction, fig.width = 4, fig.height = 4}
 specific %>%
     left_join(select(exon_info, ID,length, microexon), by = "ID") %>%
     group_by(EnrichedGrp) %>%
@@ -1244,13 +1243,13 @@ specific %>%
     mutate(Exon = ifelse(microexon, "Microexons", "Longer exons")) %>%
     ggplot(aes(x = EnrichedGrp, fill = Direction)) +
     geom_bar(position = "fill") +
-    facet_wrap(~Exon) +
+    facet_grid(Exon~.) +
     scale_fill_manual(values = c("firebrick", "royalblue")) +
     labs(x = NULL, y = "Share of layer-specific exons") +
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
-## Are microexons skipped in the ONL?
+## What is going on with microexons in the ONL?
 
 The olfactory nerve layer (ONL), the outer layer of the bulb, is made of
 the axons of the olfactory neurons and of glial cells (olfactory
