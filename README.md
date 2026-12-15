@@ -30,8 +30,8 @@ ALRA. The section of the bulb comes from Lebrigand *et al.* (2023).
 | Splicing per spot: sparse counts, classes, beta-binomial test  | 20 min      |
 | VastDB, PSI per layer and layer-specific exons                 | 15 min      |
 | Microexons per layer and ALRA imputation                       | 15 min      |
-| RNA-binding motifs                                             | 10 min      |
-| Wrap-up and questions                                          | 5 min       |
+| What next with a list of exons                                 | 5 min       |
+| Wrap-up and questions                                          | 10 min      |
 | **Total**                                                      | **120 min** |
 
 ## Run the workshop

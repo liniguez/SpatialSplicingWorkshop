@@ -53,8 +53,8 @@ the spatial clustering of BANKSY, and with the authors' annotation.
 Then we measure exon inclusion (PSI) per spot and per layer, test which
 exons change between layers, and compare them with VastDB. Finally we
 ask whether microexons are skipped in the outer layer, relate that to
-the expression of their regulators imputed with ALRA, and prepare a
-search for RNA-binding motifs.
+the expression of their regulators imputed with ALRA, and end with what
+else can be done with a list of regulated exons.
 
 ## Prerequisites
 
@@ -82,6 +82,9 @@ Useful background:
   alternative splicing profiles, evolution, and function. *Nucleic
   Acids Research* (2026), doi:
   [10.1093/nar/gkag1203](https://doi.org/10.1093/nar/gkag1203).
+- Gohr and Irimia (2019), Matt: Unix tools for alternative splicing
+  analysis. *Bioinformatics* 35(1): 130-132, doi:
+  [10.1093/bioinformatics/bty606](https://doi.org/10.1093/bioinformatics/bty606).
 
 ## Participation
 
@@ -113,8 +116,8 @@ of the R Graph Gallery.
 | Splicing per spot: sparse counts, classes, beta-binomial test  | 20 min     |
 | VastDB, PSI per layer and layer-specific exons                 | 15 min     |
 | Microexons per layer and ALRA imputation                       | 15 min     |
-| RNA-binding motifs                                             | 10 min     |
-| Wrap-up and questions                                          | 5 min      |
+| What next with a list of exons                                 | 5 min      |
+| Wrap-up and questions                                          | 10 min     |
 | **Total**                                                      | **120 min** |
 
 ## Workshop goals and objectives
@@ -141,8 +144,7 @@ of the R Graph Gallery.
 - Find layer-specific exons from the PSI pooled per layer.
 - Test whether microexons are skipped in a layer, and relate it to the
   expression of their regulators after imputation with ALRA.
-- Prepare the regions flanking regulated exons for an RNA-binding motif
-  search.
+- Know the next analyses that start from a list of regulated exons.
 
 # Introduction: splicing, Visium and long reads
 
@@ -1013,6 +1015,7 @@ pseudobulk of its spots), so each box shrinks to one point.
 
 ```{r specific-dummy, fig.width = 6.5, fig.height = 4}
 ## Five layers with three or four PSI values each (made up).
+set.seed(7)
 example <- data.frame(
     layer = rep(c("A", "B", "C", "D", "E"), c(4, 3, 4, 3, 3)),
     PSI = c(rbeta(4, shape2 = 4,shape1 = 16),
@@ -1131,7 +1134,7 @@ plotEvent <- function(psi_table, sce, event, group = "Layer",
 
 We take the exon of *Grin1* that VastDB calls `MmuEX0021891`:
 
-```{r top-event-plot, fig.width = 10, fig.height = 4.5}
+```{r top-event-vastdb}
 event2plot <- "Grin1:chr2:25294438-25294548"
 vastid<-filter(vastdb_hits, ID == event2plot)
 vastid
@@ -1158,14 +1161,21 @@ layer-specific exons?
 
 ## How long are the layer-specific exons?
 
-The row data of `sce_as` gives the start and end of each exon (with
-alternative ends we take the first one), and so its length.
+The row data of `sce_as` gives the start and end of each exon. An exon
+with alternative starts or ends lists them separated by `+`; we take
+the widest span (the smallest start and the largest end), so the length
+is the longest form of the exon.
 
 ```{r exon-length}
+## "100+120" -> c(100, 120) -> min or max
+span <- function(x, fun) {
+    vapply(strsplit(as.character(x), "+", fixed = TRUE),
+           function(v) fun(as.numeric(v)), numeric(1))
+}
 exon_info <- as.data.frame(rowData(sce_as)) %>%
     mutate(ID = rownames(sce_as),
-           start = as.numeric(sub("\\+.*", "", as.character(STARTS))),
-           end = as.numeric(sub("\\+.*", "", as.character(ENDS))),
+           start = span(STARTS, min),
+           end = span(ENDS, max),
            length = end - start + 1,
            microexon = length <= 27) %>%
     select(ID, GENE_NAME, CHROM, STRAND, start, end, length, microexon)
@@ -1190,7 +1200,7 @@ specific_4leng %>%
     scale_color_manual(values = c("TRUE"="firebrick", "FALSE"="gray30"), guide = "none") +
     scale_size_manual(values = c("TRUE"=0.8, "FALSE"=0.2), guide = "none") +
     facet_wrap(~EnrichedGrp, nrow = 1, labeller = label_wrap_gen(15)) +
-    labs(x = "Exon length (nt, up to 150; grey: microexons)",
+    labs(x = "Exon length (nt, below 100; grey: microexons)",
          y = "dPSI (layer - other layers)")
 ```
 
@@ -1343,36 +1353,31 @@ bind_rows(lapply(regulators, function(g) {
 > each layer before (`expr_df$Srrm4_raw`) and after ALRA
 > (`expr_df$Srrm4_ALRA`). Why could imputation also mislead us?
 
-# RNA-binding motifs
+# What next with a list of exons
 
-Which RNA-binding proteins could make the ONL skip its exons? Their
-binding motifs should be enriched near the regulated exons, in the
-introns that flank them, compared with exons whose inclusion does not
-change. We prepare the regions to search: the exons more skipped in the
-ONL, a background of exons that do not change, and 250 nt of intron on
-each side.
+The layer-specific exons (`specific`), or the exons skipped in the ONL,
+are the starting point of many other analyses. Each needs a **background**
+set, such as the exons tested that did not change (from
+`getGroupSpecificEvents(..., all_events = TRUE)`):
 
-```{r motif-regions}
-flank <- 250
-onl <- "Olfactory Nerve Layer (ONL)"
-onl_dpsi <- dpsi %>% filter(group == onl)
-
-regions <- onl_dpsi %>%
-    mutate(Set = case_when(dPSI <= -0.1 ~ "Skipped in ONL",
-                           abs(dPSI) < 0.02 ~ "Background",
-                           .default = NA)) %>%
-    filter(!is.na(Set)) %>%
-    transmute(ID, GENE_NAME, Set, CHROM, STRAND, start, end,
-              upstream_start = ifelse(STRAND == "+", start - flank, end + 1),
-              upstream_end = ifelse(STRAND == "+", start - 1, end + flank),
-              downstream_start = ifelse(STRAND == "+", end + 1, start - flank),
-              downstream_end = ifelse(STRAND == "+", end + flank, start - 1))
-dplyr::count(regions, Set)
-```
-
-> **To be completed:** the motif enrichment itself (for example with the
-> position weight matrices of known RNA-binding proteins) will be added
-> here.
+- **Features of the exons and their introns.** Length, splice-site
+  strength, branch points, GC content, conservation...
+  [Matt](https://gitlab.com/aghr/matt) (Gohr and Irimia, 2019) compares
+  these features between sets of exons from the command line.
+- **Splicing regulators.** Binding motifs of RNA-binding proteins
+  enriched in the exon or in the introns that flank it (an *RNA map*:
+  where along the exon and introns the motifs fall), compared with the
+  background. Matt also draws RNA maps.
+- **Correlation with splicing factors.** Relate the PSI of the exons,
+  spot by spot or layer by layer, to the expression of splicing factors
+  (as we did for *Srrm3* and *Srrm4* with ALRA), to infer regulatory
+  networks.
+- **Impact on the isoform.** Does the exon keep the reading frame, add
+  or remove a protein domain, or trigger nonsense-mediated decay? VastDB
+  shows the predicted impact of its events on the protein.
+- **Gene Ontology.** Enrichment of the genes with layer-specific exons,
+  against all the genes with tested exons as background (for example
+  with `clusterProfiler` or `goseq`).
 
 # Session info
 
