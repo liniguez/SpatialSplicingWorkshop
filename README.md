@@ -43,6 +43,34 @@ uses arguments of `Banksy` (>= 1.10.0, Bioconductor 3.24) and the `.se`
 functions of `scrapper` (>= 1.6.0, Bioconductor 3.23). Install it from
 RStudio, which brings Pandoc to build the vignette.
 
+#### Use R 4.6 in RStudio
+
+Install [R 4.6](https://cran.r-project.org) first: RStudio can only use the
+versions of R installed on your computer. Then point RStudio to it:
+
+* **Windows**: *Tools → Global Options → General → Basic → R version →
+  Change…*, choose R 4.6.x (or *Browse…* to its folder, e.g.
+  `C:\Program Files\R\R-4.6.2`) and restart RStudio. Holding **Ctrl** while
+  RStudio opens also shows the R version chooser.
+* **macOS**: RStudio uses the R installed last (the "current" R framework).
+  Installing R 4.6 from CRAN is enough; to switch between several installed
+  versions use [RSwitch](https://rud.is/rswitch/). Restart RStudio.
+* **Linux**: RStudio uses the `R` found in the `PATH`; to force another one,
+  set `RSTUDIO_WHICH_R` (e.g. `export RSTUDIO_WHICH_R=/opt/R/4.6.2/bin/R`)
+  before starting RStudio.
+
+Check it in the RStudio console:
+
+```r
+R.version.string        # R version 4.6.x
+BiocManager::version()  # 3.24 (after installing BiocManager, below)
+```
+
+Each minor version of R (4.5, 4.6...) has its own package library, so after
+switching, the packages have to be installed again.
+
+#### Install the workshop
+
 ```r
 if (!requireNamespace("BiocManager", quietly = TRUE))
     install.packages("BiocManager")

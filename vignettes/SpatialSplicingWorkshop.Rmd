@@ -615,8 +615,9 @@ From here on we group the spots by the authors' layers.
 
 > **Exercise 2.** Find markers of the layers from any of the
 > clusterings, and plot the expression of one of them on the tissue.
-> Hint1: `scran::findMarkers()`
-> Hint2: `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
+> Hint 1: `scrapper::scoreMarkers.se()` (scran is not installed with the
+> workshop).
+> Hint 2: `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
 > `logcounts(spe)[id, ]` as a column of `as.data.frame(colData(spe))`
 > and use `plotSpots()`.
 > Then try other parameters for the clustering,
