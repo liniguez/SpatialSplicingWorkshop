@@ -58,6 +58,8 @@ functions of `scrapper` (>= 1.6.0, Bioconductor 3.23).
 if (!requireNamespace("BiocManager", quietly = TRUE))
     install.packages("BiocManager")
 BiocManager::install(version = "3.24")
+## Installing from GitHub needs 'remotes'.
+BiocManager::install("remotes")
 BiocManager::install("liniguez/SpatialSplicingWorkshop",
                      dependencies = TRUE, build_vignettes = TRUE)
 ```
