@@ -13,6 +13,7 @@ vignette: >
 editor_options: 
   markdown: 
     wrap: 72
+  chunk_output_type: console
 ---
 
 ```{r setup, include = FALSE}
@@ -256,13 +257,16 @@ its junctions. The length of the aligned reads, and above all the number
 of introns they span, tell us how much splicing information the library
 holds.
 
-```{r qc-lengths, fig.width = 9, fig.height = 3.5}
+```{r qc-lengths, fig.width = 4.5, fig.height = 3.5}
 p_len <- readReadLengths(qc_file("mapped_length.tab")) %>%
     mutate(Length = pmin(Length, 5000)) %>%
     ggplot(aes(x = Length, weight = Count)) +
     geom_histogram(binwidth = 50, fill = "orange") +
     labs(x = "Aligned length (nt)", y = "Reads")
+p_len
+```
 
+```{r qc-introns, fig.width = 4.5, fig.height = 3.5}
 p_int <- readIntronsPerRead(qc_file("introns_per_read.tsv")) %>%
     mutate(Introns = cut(N, c(-Inf, 0, 5, 10, Inf),
                          labels = c("0", "1-5", "6-10", ">10"))) %>%
@@ -273,7 +277,7 @@ p_int <- readIntronsPerRead(qc_file("introns_per_read.tsv")) %>%
     scale_fill_manual(values = c("#E597B9", "#CE78B3", "#AD5FAD", "#834BA0")) +
     labs(x = "Introns per read")
 
-p_len + p_int
+p_int
 ```
 
 ### Where do the reads fall?
@@ -346,8 +350,8 @@ readSaturation(qc_file("satperBC.tab.gz")) %>%
     labs(x = "Reads per barcode", y = "Saturation")
 ```
 
-> **Exercise 1.** What share of the raw reads reach a gene? What share
-> of the mapped reads span at least one intron? Would you sequence this
+> **Exercise 1.** Calculate the percentage of total reads that span at least 1 juction. 
+> Get stauration of the whole sample. Would you sequence this
 > library deeper?
 
 # A `SpatialExperiment` of the section
@@ -364,6 +368,7 @@ counts <- Matrix::readMM(counts_file("matrix.mtx.gz"))
 counts <- as(counts, "CsparseMatrix")
 genes <- read.delim(counts_file("features.tsv.gz"), header = FALSE,
                     col.names = c("ID", "Symbol"))
+head(genes)
 barcodes <- readLines(counts_file("barcodes.tsv.gz"))
 dimnames(counts) <- list(genes$ID, barcodes)
 dim(counts)
@@ -434,7 +439,7 @@ We compute the reads per spot, the genes detected and the share of
 mitochondrial reads with `scrapper`, and draw them on every spot of the
 slide, under the tissue or not.
 
-```{r spot-qc, fig.width = 10, fig.height = 4.5}
+```{r spot-qc, fig.width = 15, fig.height = 4.5}
 mt_genes <- rownames(spe)[grepl("^mt-", rowData(spe)$Symbol)]
 spe <- scrapper::quickRnaQc.se(spe, subsets = list(Mt = mt_genes),
                                assay.type = "counts")
@@ -442,12 +447,15 @@ spe <- scrapper::quickRnaQc.se(spe, subsets = list(Mt = mt_genes),
 ## Clip the colour scale at the 5th and 95th percentiles.
 clip <- function(x) pmin(pmax(x, quantile(x, 0.05)), quantile(x, 0.95))
 spot_df <- as.data.frame(colData(spe)) %>%
-    mutate(Genes = clip(detected), Reads = clip(sum))
+    mutate(subset.proportion.Mt=ifelse(is.na(subset.proportion.Mt),0,subset.proportion.Mt))%>%
+    mutate(Genes = clip(detected), Reads = clip(sum), MT=clip(subset.proportion.Mt))
 
 plotSpots(spot_df, "Genes", title = "Genes detected") +
     scale_color_viridis_c() +
     plotSpots(spot_df, "Reads", title = "Reads") +
-    scale_color_viridis_c()
+    scale_color_viridis_c() +
+    plotSpots(spot_df, "MT", title = "% Mt") +
+    scale_color_viridis_c() 
 ```
 
 Spots outside the tissue should have few reads; if they do not, the
