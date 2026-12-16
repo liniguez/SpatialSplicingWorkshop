@@ -92,8 +92,9 @@ Useful background:
 ## Participation
 
 The workshop is a live demo with short exercises. Run the code along
-with the instructor in the RStudio session of the workshop container
-(see the README), and try the exercises when asked.
+with the instructor in RStudio, with the package installed in your own
+R or in the workshop container (see the README), and try the exercises
+when asked.
 
 ## R / Bioconductor packages used
 

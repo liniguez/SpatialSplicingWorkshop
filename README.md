@@ -36,23 +36,12 @@ ALRA. The section of the bulb comes from Lebrigand *et al.* (2023).
 
 ## Run the workshop
 
-### With Docker (recommended)
-
-The container has R 4.6, Bioconductor 3.24, RStudio and every package
-installed:
-
-```bash
-docker run -e PASSWORD=bioc -p 8787:8787 ghcr.io/liniguez/spatialsplicingworkshop:latest
-```
-
-Open <http://localhost:8787>, log in as `rstudio` with password `bioc`, and
-open `vignettes/SpatialSplicingWorkshop.Rmd`.
-
-### In your own R
+### In your own R (recommended)
 
 The workshop needs **R 4.6 and Bioconductor 3.24** or later: the vignette
 uses arguments of `Banksy` (>= 1.10.0, Bioconductor 3.24) and the `.se`
-functions of `scrapper` (>= 1.6.0, Bioconductor 3.23).
+functions of `scrapper` (>= 1.6.0, Bioconductor 3.23). Install it from
+RStudio, which brings Pandoc to build the vignette.
 
 ```r
 if (!requireNamespace("BiocManager", quietly = TRUE))
@@ -64,11 +53,66 @@ BiocManager::install("liniguez/SpatialSplicingWorkshop",
                      dependencies = TRUE, build_vignettes = TRUE)
 ```
 
+Then open the workshop document:
+
+```r
+## The rendered page
+vignette("SpatialSplicingWorkshop", package = "SpatialSplicingWorkshop")
+## A copy of the R Markdown to run chunk by chunk
+rmd <- system.file("doc", "SpatialSplicingWorkshop.Rmd",
+                   package = "SpatialSplicingWorkshop")
+file.copy(rmd, "SpatialSplicingWorkshop.Rmd")
+file.edit("SpatialSplicingWorkshop.Rmd")
+```
+
+#### On Windows
+
+Windows installs packages already compiled (binaries). When a package has a
+newer source version than its binary, R tries to compile it, which fails
+without Rtools; for example:
+
+```
+installation of package 'S4Arrays' had non-zero exit status
+installation of package 'BiocParallel' had non-zero exit status
+```
+
+Install the binaries of the packages that failed, then install the workshop
+again in the same R session:
+
+```r
+options(install.packages.compile.from.source = "never")
+BiocManager::install(c("S4Arrays", "BiocParallel"),
+                     type = "binary", update = FALSE, ask = FALSE)
+BiocManager::install("liniguez/SpatialSplicingWorkshop",
+                     dependencies = TRUE, build_vignettes = TRUE)
+```
+
+If another package fails the same way, add it to the first list. If no binary
+is available, install [Rtools 4.6](https://cran.r-project.org/bin/windows/Rtools/)
+and restart RStudio; BiocParallel 1.48 compiled from source also needs the
+Boost headers it was written for: `remotes::install_version("BH", "1.87.0-1")`.
+
+### With Docker
+
+The container has R 4.6, Bioconductor 3.24, RStudio and every package
+installed:
+
+```bash
+docker run -e PASSWORD=bioc -p 8787:8787 ghcr.io/liniguez/spatialsplicingworkshop:latest
+```
+
+On a Mac with Apple silicon (M1 or later), add `--platform linux/amd64`. Open
+<http://localhost:8787>, log in as `rstudio` with password `bioc`, and open
+`vignettes/SpatialSplicingWorkshop.Rmd`.
+
+### The workshop data
+
 The workshop data is small: compressed gene counts, the spot positions and a
 low-resolution tissue image, the splicing counts of the exons with reads, the
 authors' layer of each spot, the VastDB identifiers of the exons, and a few
-LiteraC QC tables. `getWorkshopData()` downloads and caches it on first use. To use a copy you already have, point the
-environment variable `SPATIALSPLICING_DATA` to its folder.
+LiteraC QC tables. `getWorkshopData()` downloads and caches it on first use.
+To use a copy you already have, point the environment variable
+`SPATIALSPLICING_DATA` to its folder.
 
 ## Contents
 
