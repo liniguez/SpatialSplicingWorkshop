@@ -350,9 +350,10 @@ readSaturation(qc_file("satperBC.tab.gz")) %>%
     labs(x = "Reads per barcode", y = "Saturation")
 ```
 
-> **Exercise 1.** Calculate the percentage of total reads that span at least 1 juction. 
-> Get stauration of the whole sample. Would you sequence this
-> library deeper?
+> **Exercise 1.** Calculate the percentage of the mapped reads that span
+> at least one junction (one intron or more). Compute the saturation of
+> the whole sample (hint: 1 - all the molecules / all the reads). Would
+> you sequence this library deeper?
 
 # A `SpatialExperiment` of the section
 
@@ -447,15 +448,16 @@ spe <- scrapper::quickRnaQc.se(spe, subsets = list(Mt = mt_genes),
 ## Clip the colour scale at the 5th and 95th percentiles.
 clip <- function(x) pmin(pmax(x, quantile(x, 0.05)), quantile(x, 0.95))
 spot_df <- as.data.frame(colData(spe)) %>%
-    mutate(subset.proportion.Mt=ifelse(is.na(subset.proportion.Mt),0,subset.proportion.Mt))%>%
-    mutate(Genes = clip(detected), Reads = clip(sum), MT=clip(subset.proportion.Mt))
+    ## Spots with no reads have no mitochondrial proportion (NA).
+    mutate(Mt = 100 * coalesce(subset.proportion.Mt, 0),
+           Genes = clip(detected), Reads = clip(sum), Mt = clip(Mt))
 
 plotSpots(spot_df, "Genes", title = "Genes detected") +
     scale_color_viridis_c() +
     plotSpots(spot_df, "Reads", title = "Reads") +
     scale_color_viridis_c() +
-    plotSpots(spot_df, "MT", title = "% Mt") +
-    scale_color_viridis_c() 
+    plotSpots(spot_df, "Mt", title = "Mitochondrial reads (%)") +
+    scale_color_viridis_c()
 ```
 
 Spots outside the tissue should have few reads; if they do not, the
