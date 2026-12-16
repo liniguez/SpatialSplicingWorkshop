@@ -53,18 +53,6 @@ BiocManager::install("liniguez/SpatialSplicingWorkshop",
                      dependencies = TRUE, build_vignettes = TRUE)
 ```
 
-Then open the workshop document:
-
-```r
-## The rendered page
-vignette("SpatialSplicingWorkshop", package = "SpatialSplicingWorkshop")
-## A copy of the R Markdown to run chunk by chunk
-rmd <- system.file("doc", "SpatialSplicingWorkshop.Rmd",
-                   package = "SpatialSplicingWorkshop")
-file.copy(rmd, "SpatialSplicingWorkshop.Rmd")
-file.edit("SpatialSplicingWorkshop.Rmd")
-```
-
 #### On Windows
 
 Windows installs packages already compiled (binaries). When a package has a
@@ -87,10 +75,18 @@ BiocManager::install("liniguez/SpatialSplicingWorkshop",
                      dependencies = TRUE, build_vignettes = TRUE)
 ```
 
-If another package fails the same way, add it to the first list. If no binary
-is available, install [Rtools 4.6](https://cran.r-project.org/bin/windows/Rtools/)
-and restart RStudio; BiocParallel 1.48 compiled from source also needs the
-Boost headers it was written for: `remotes::install_version("BH", "1.87.0-1")`.
+Then open the workshop document:
+
+```r
+## The rendered page
+vignette("SpatialSplicingWorkshop", package = "SpatialSplicingWorkshop")
+## A copy of the R Markdown to run chunk by chunk
+rmd <- system.file("doc", "SpatialSplicingWorkshop.Rmd",
+                   package = "SpatialSplicingWorkshop")
+file.copy(rmd, "SpatialSplicingWorkshop.Rmd")
+file.edit("SpatialSplicingWorkshop.Rmd")
+```
+
 
 ### With Docker
 

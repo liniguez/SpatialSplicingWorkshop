@@ -615,9 +615,11 @@ From here on we group the spots by the authors' layers.
 
 > **Exercise 2.** Find markers of the layers from any of the
 > clusterings, and plot the expression of one of them on the tissue.
-> Hint: `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
+> Hint1: `scran::findMarkers()`
+> Hint2: `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
 > `logcounts(spe)[id, ]` as a column of `as.data.frame(colData(spe))`
-> and use `plotSpots()`. Then try other parameters for the clustering,
+> and use `plotSpots()`.
+> Then try other parameters for the clustering,
 > with BANKSY or the single-cell style: the number of variable genes,
 > `lambda`, the number of neighbours, the resolution. What happens to the
 > thin layers, and to the ARI?
