@@ -1495,16 +1495,13 @@ bind_rows(lapply(regulators, function(g) {
     filter(!is.na(Layer)) %>%
     mutate(Gene = factor(Gene, levels = regulators)) %>%
     ggplot(aes(x = Layer, y = Expression, fill = Layer)) +
-    geom_boxplot(outlier.size = 0.5) +
+    geom_violin(scale = "width") +
     facet_wrap(~Gene, scales = "free_y") +
     scale_fill_manual(values = layer_cols, guide = "none") +
     labs(x = NULL, y = "Expression (ALRA)") +
     theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
-> **Exercise 5.** Compare the share of spots with *Srrm4* above zero in
-> each layer before (`expr_df$Srrm4_raw`) and after ALRA
-> (`expr_df$Srrm4_ALRA`). Why could imputation also mislead us?
 
 # 11. What next with a list of exons
 
