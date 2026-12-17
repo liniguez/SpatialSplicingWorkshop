@@ -617,9 +617,9 @@ From here on we group the spots by the authors' layers.
 > clusterings, and plot the expression of one of them on the tissue.
 > Hint 1: `scrapper::scoreMarkers.se()` (scran is not installed with the
 > workshop).
-> Hint 2: `id <- rownames(spe)[rowData(spe)$Symbol == "Nrgn"]`, add
-> `logcounts(spe)[id, ]` as a column of `as.data.frame(colData(spe))`
+> Hint 2: `spe$Marker<-assay(spe,"logcounts")["ENSMUSG00000087075",]`
 > and use `plotSpots()`.
+> Get the gene names. 
 > Then try other parameters for the clustering,
 > with BANKSY or the single-cell style: the number of variable genes,
 > `lambda`, the number of neighbours, the resolution. What happens to the
@@ -628,7 +628,7 @@ From here on we group the spots by the authors' layers.
 
 # Splicing counts per spot
 
-`readSplicepy()` reads the splicing counts of LiteraC and orders the
+`readSplicepy()` reads the splicing counts of Litera.C and orders the
 spots like `spe`, so the layers come with them.
 
 ```{r read-splicing}
@@ -678,72 +678,23 @@ p_map <- spot_events %>%
 p_density + p_map
 ```
 
+
+> **Exercise 3.** Get the correlation of events per spot
+> with features from the gene expression, like UMIs or expressed genes 
+
+
 ## PSI per spot
-
-### A parenthesis: sparse matrices
-
-Most exons have no reads in most spots, so the counts are stored as a
-*sparse* matrix (package `Matrix`), which keeps only the cells that are
-not zero. The usual class, `dgCMatrix`, stores them column by column,
-which is compact but hard to read. A `TsparseMatrix` stores them as
-*triplets*: the row (`i`), the column (`j`) and the value (`x`) of each
-cell that is not zero. Both `i` and `j` start at 0. A small example:
-
-```{r sparse-toy}
-library(Matrix)
-toy <- sparseMatrix(i = c(1, 3, 2), j = c(1, 1, 3), x = c(12, 4, 30),
-                    dims = c(3, 3),
-                    dimnames = list(paste0("exon", 1:3), paste0("spot", 1:3)))
-toy
-toy_t <- as(toy, "TsparseMatrix")
-data.frame(i = toy_t@i, j = toy_t@j, x = toy_t@x)
-```
-
-With the triplets of our reads matrix we can keep the exon x spot pairs
-with at least 10 reads, and compute their PSI without ever building the
-full (exons x spots) matrix.
-
-```{r psi-per-spot}
-min_reads <- 10
-tsparse_reads <- as(reads_per_exon_spot, "TsparseMatrix")
-
-keep <- tsparse_reads@x >= min_reads
-i <- tsparse_reads@i[keep] + 1     # @i and @j start at 0
-j <- tsparse_reads@j[keep] + 1
-n_reads <- tsparse_reads@x[keep]
-
-incl_per_exon_spot <- assay(sce_as, "incl_acceptor") + assay(sce_as, "incl_donor") -
-    assay(sce_as, "incl_both")
-## A two-column matrix of (row, column) picks those cells of a matrix.
-n_incl <- incl_per_exon_spot[cbind(i, j)]
-
-psi_tbl <- tibble(
-    ID      = rownames(tsparse_reads)[i],
-    barcode = colnames(tsparse_reads)[j],
-    n_reads = n_reads,
-    n_incl  = n_incl,
-    PSI     = n_incl / n_reads)
-psi_tbl
-
-## Free the memory of the objects we no longer need.
-rm(tsparse_reads, keep, i, j, n_reads, n_incl, nz)
-```
-
-`calcPSI()` of this package does the same, and also returns the reads of
-each kind and a coverage class. By default it computes one PSI per spot:
 
 ```{r calc-psi-spot}
 psi_spot <- calcPSI(sce_as)
 psi_spot
-nrow(psi_spot) == nrow(psi_tbl)
-rm(psi_spot)
 ```
 
-### Constitutive, cryptic and alternative exons
+### Constitutive, cryptic and alternative exons 
 
 A single spot gives a noisy PSI: with 10 reads, one read more or less
 moves it by 10 points. We therefore look at all the spots of a layer
-together. In each layer, we call an exon
+together. In each **layer**, we call an exon
 
 - **constitutive** when its PSI is above 0.9 in more than half of the
   spots and its mean PSI is above 0.9: it is (almost) always included;
@@ -804,6 +755,8 @@ events4testing <- summaryBCpsi %>%
     group_by(ID) %>%
     reframe(LayersQuantified = n())
 
+events4testing
+
 ggplot(events4testing, aes(x = "")) +
     geom_bar(aes(fill = factor(LayersQuantified))) +
     scale_fill_paletteer_d("PNWColors::Sunset2", name = "Layers") +
@@ -815,12 +768,54 @@ ggplot(events4testing, aes(x = "")) +
 
 For each exon quantified in at least 10 spots of two or more layers, and
 not constitutive (or cryptic) in all of them, we model the inclusion
-reads of every spot with a **beta-binomial** regression (`glmmTMB`). A
-binomial model would treat every read as independent; the beta-binomial
+reads of every spot with a **beta-binomial** regression (`glmmTMB`).
+A binomial model would treat every read as independent; the beta-binomial
 lets the PSI also vary from spot to spot within a layer, which is what
-we see. We compare a model where the PSI depends on the layer with one
+we see.
+
+### How does the beta-binomial test work?
+
+Take one spot: **n** reads cover the exon and **k** of them include it,
+so its PSI is k / n.
+
+1. **Binomial: every read is a coin toss.** If all the spots of a layer
+   had the same true PSI *p*, each read would include the exon with
+   probability *p*, and k ~ Binomial(n, p). The model already knows that
+   a spot with 2 reads (PSI 0, 0.5 or 1) says much less than a spot with
+   50 reads; the mean of the PSI of the spots would weigh them the same.
+2. **But spots are not identical.** The mix of cells and the capture
+   change from spot to spot, so the PSI varies more between spots of a
+   layer than coin tosses can explain (*overdispersion*). A binomial
+   model ignores this and gives p-values that are far too small.
+3. **Beta-binomial: a coin per spot.** Each spot gets its own *p*, drawn
+   from a **Beta** distribution around the mean PSI of its layer, and then
+   its reads are a binomial with that *p*. One extra parameter, the
+   dispersion, says how much the spots of a layer differ.
+4. **Regression.** As in a logistic regression, the mean PSI depends on
+   the layer on the logit scale:
+   `logit(mean PSI) = intercept + effect of the layer`.
+5. **Likelihood-ratio test.** We compare this model with one where the
+   PSI is the same in the whole tissue (`~ 1`). If the layer explains the
+   reads much better, the p-value is small.
+
+Why not a **Beta** regression on the PSI itself? The Beta models a
+proportion and not the reads behind it:
+
+|                                  | Beta              | Beta-binomial        |
+|----------------------------------|-------------------|----------------------|
+| Response                         | PSI (0 < y < 1)   | k reads out of n     |
+| Uses the depth (n)               | No                | Yes                  |
+| PSI exactly 0 or 1               | Not allowed       | No problem           |
+| Variation between spots          | Yes               | Yes (the Beta part)  |
+| Variation from few reads         | No                | Yes (the binomial)   |
+
+
+### The test
+
+We compare a model where the PSI depends on the layer with one
 where it does not (a likelihood-ratio test), and correct the p-values
 for the number of exons tested (false discovery rate).
+
 
 ```{r betabinomial, warning = FALSE, message = FALSE}
 library(glmmTMB)
@@ -843,7 +838,11 @@ test_exon <- function(d, ...) {
            layer_max = pb$layer[which.max(pb$psi)],
            layer_min = pb$layer[which.min(pb$psi)])
 }
+```
 
+It is not woth testing all constitutive/cryptic exons so let's filter them out. 
+
+```{r}
 ## Not constitutive in every layer, nor cryptic in every layer.
 evnt2check <- summaryBCpsi %>%
     filter(ID %in% events4testing$ID) %>%
@@ -864,6 +863,8 @@ res <- dt %>%
     group_modify(test_exon) %>%
     ungroup() %>%
     mutate(padj = p.adjust(p, "fdr"))
+
+dim(res)
 
 res %>% arrange(padj)
 ```
@@ -903,43 +904,7 @@ p_box + p_tissue
 filter(res, ID == example_id)
 ```
 
-## How does the beta-binomial test work?
-
-Take one spot: **n** reads cover the exon and **k** of them include it,
-so its PSI is k / n.
-
-1. **Binomial: every read is a coin toss.** If all the spots of a layer
-   had the same true PSI *p*, each read would include the exon with
-   probability *p*, and k ~ Binomial(n, p). The model already knows that
-   a spot with 2 reads (PSI 0, 0.5 or 1) says much less than a spot with
-   50 reads; the mean of the PSI of the spots would weigh them the same.
-2. **But spots are not identical.** The mix of cells and the capture
-   change from spot to spot, so the PSI varies more between spots of a
-   layer than coin tosses can explain (*overdispersion*). A binomial
-   model ignores this and gives p-values that are far too small.
-3. **Beta-binomial: a coin per spot.** Each spot gets its own *p*, drawn
-   from a **Beta** distribution around the mean PSI of its layer, and then
-   its reads are a binomial with that *p*. One extra parameter, the
-   dispersion, says how much the spots of a layer differ.
-4. **Regression.** As in a logistic regression, the mean PSI depends on
-   the layer on the logit scale:
-   `logit(mean PSI) = intercept + effect of the layer`.
-5. **Likelihood-ratio test.** We compare this model with one where the
-   PSI is the same in the whole tissue (`~ 1`). If the layer explains the
-   reads much better, the p-value is small.
-
-Why not a **Beta** regression on the PSI itself? The Beta models a
-proportion and not the reads behind it:
-
-|                                  | Beta              | Beta-binomial        |
-|----------------------------------|-------------------|----------------------|
-| Response                         | PSI (0 < y < 1)   | k reads out of n     |
-| Uses the depth (n)               | No                | Yes                  |
-| PSI exactly 0 or 1               | Not allowed       | No problem           |
-| Variation between spots          | Yes               | Yes (the Beta part)  |
-| Variation from few reads         | No                | Yes (the binomial)   |
-
-With the spots of *Myl6*, the binomial and the beta-binomial models:
+With the spots of *Myl6* we can explain better the beta-binomial regression models:
 
 ```{r bb-fit, warning = FALSE, message = FALSE}
 myl6 <- dt %>%
@@ -1002,9 +967,6 @@ ggplot(myl6, aes(x = layer, y = PSI)) +
     labs(x = NULL)
 ```
 
-> **Exercise 3.** Fit a Beta regression to the PSI of the spots,
-> `glmmTMB(PSI ~ layer, family = beta_family(), data = myl6)`. What
-> happens, and why? (Hint: `mean(myl6$PSI %in% c(0, 1))`.)
 
 # The exons in VastDB
 
