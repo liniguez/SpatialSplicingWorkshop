@@ -5,7 +5,7 @@ author:
 output:
   BiocStyle::html_document:
     toc_float: true
-    number_sections: true
+    number_sections: false
 vignette: >
   %\VignetteIndexEntry{Alternative splicing in space with long-read spatial transcriptomics}
   %\VignetteEncoding{UTF-8}
@@ -117,7 +117,7 @@ of the R Graph Gallery.
 | LiteraC: the pipeline and its quality control                  | 15 min     |
 | A `SpatialExperiment` and spot QC                              | 10 min     |
 | Finding the layers: single-cell style, BANKSY, authors' layers | 20 min     |
-| Splicing per spot: sparse counts, classes, beta-binomial test  | 20 min     |
+| Splicing per spot: classes, beta-binomial test                 | 20 min     |
 | VastDB, PSI per layer and layer-specific exons                 | 15 min     |
 | Microexons per layer and ALRA imputation                       | 15 min     |
 | What next with a list of exons                                 | 5 min      |
@@ -152,7 +152,7 @@ of the R Graph Gallery.
   with ALRA.
 - Know the next analyses that start from a list of regulated exons.
 
-# Introduction: splicing, Visium and long reads
+# 1. Introduction: splicing, Visium and long reads
 
 A **cassette exon** is either included in or skipped from the mature
 mRNA. Its **percent spliced in** (PSI) is the share of transcripts that
@@ -178,7 +178,7 @@ hundred bases next to it, which rarely reach a splice junction. Long
 reads sequence the whole cDNA, barcode included, so the same molecule
 tells us *where* it was captured and *which exons* it contains.
 
-# LiteraC: from raw reads to counts
+# 2. LiteraC: from raw reads to counts
 
 LiteraC is a Snakemake pipeline for single-cell and spatial libraries
 sequenced with ONT or PacBio Kinnex. It is started with a single
@@ -356,7 +356,7 @@ readSaturation(qc_file("satperBC.tab.gz")) %>%
 > the whole sample (hint: 1 - all the molecules / all the reads). Would
 > you sequence this library deeper?
 
-# A `SpatialExperiment` of the section
+# 3. A `SpatialExperiment` of the section
 
 A `SpatialExperiment` needs three things: the count matrix (genes x
 spots), the position of each spot (and whether it lies under the
@@ -474,7 +474,7 @@ spe <- scrapper::chooseRnaHvgs.se(spe, top = 1000)
 spe <- scrapper::runPca.se(spe, features = rowData(spe)$hvg, number = 50)
 ```
 
-# Finding the layers of the olfactory bulb
+# 4. Finding the layers of the olfactory bulb
 
 The olfactory bulb is built in concentric layers: from the outside in,
 the olfactory nerve layer, glomerular layer, external plexiform layer,
@@ -617,7 +617,7 @@ From here on we group the spots by the authors' layers.
 > clusterings, and plot the expression of one of them on the tissue.
 > Hint 1: `scrapper::scoreMarkers.se()` (scran is not installed with the
 > workshop).
-> Hint 2: `spe$Marker<-assay(spe,"logcounts")["ENSMUSG00000087075",]`
+> Hint 2: `spe$Marker <- assay(spe, "logcounts")["ENSMUSG00000087075", ]`
 > and use `plotSpots()`.
 > Get the gene names. 
 > Then try other parameters for the clustering,
@@ -626,9 +626,9 @@ From here on we group the spots by the authors' layers.
 > thin layers, and to the ARI?
 
 
-# Splicing counts per spot
+# 5. Splicing counts per spot
 
-`readSplicepy()` reads the splicing counts of Litera.C and orders the
+`readSplicepy()` reads the splicing counts of LiteraC and orders the
 spots like `spe`, so the layers come with them.
 
 ```{r read-splicing}
@@ -679,15 +679,26 @@ p_density + p_map
 ```
 
 
-> **Exercise 3.** Get the correlation of events per spot
-> with features from the gene expression, like UMIs or expressed genes 
+> **Exercise 3.** How does the number of exons quantified per spot
+> correlate with the gene expression of the spot, like its number of
+> UMIs or of detected genes? (Hint: `cor()` with the columns `sum` and
+> `detected` of `colData(spe)`.)
 
 
 ## PSI per spot
 
+`calcPSI()` computes the PSI of every exon in every spot where it has at
+least 10 reads, and also returns the reads of each kind and a coverage
+class. We keep the columns we need, with shorter names:
+
 ```{r calc-psi-spot}
 psi_spot <- calcPSI(sce_as)
 psi_spot
+
+psi_tbl <- psi_spot %>%
+    transmute(ID, barcode = as.character(group),
+              n_reads = TOTREADS, n_incl = inclusion, PSI)
+rm(psi_spot)
 ```
 
 ### Constitutive, cryptic and alternative exons 
@@ -840,9 +851,10 @@ test_exon <- function(d, ...) {
 }
 ```
 
-It is not woth testing all constitutive/cryptic exons so let's filter them out. 
+It is not worth testing the exons that are constitutive (or cryptic) in
+every layer, so we filter them out first.
 
-```{r}
+```{r betabinomial-run}
 ## Not constitutive in every layer, nor cryptic in every layer.
 evnt2check <- summaryBCpsi %>%
     filter(ID %in% events4testing$ID) %>%
@@ -968,7 +980,7 @@ ggplot(myl6, aes(x = layer, y = PSI)) +
 ```
 
 
-# The exons in VastDB
+# 6. The exons in VastDB
 
 [VastDB](https://vastdb.crg.eu) collects the alternative splicing events
 of several species, with their PSI across many tissues and developmental
@@ -1046,7 +1058,7 @@ Open [its VastDB page](https://vastdb.crg.eu/event/MmuEX0002697@mm10)
 and compare: in which tissues is it included, and does that agree with
 the layers where we see it included?
 
-# PSI per layer
+# 7. PSI per layer
 
 Single spots are noisy, and many exons are quantified in only a few of
 them. Adding up the reads of all the spots of a layer gives one precise
@@ -1072,7 +1084,7 @@ Most exons are always included (`Cons`, PSI \> 0.9) or almost never
 (`Cryp`, PSI \< 0.1). The interesting ones are alternative (`AS`) in at
 least some layers.
 
-# Layer-specific exons
+# 8. Layer-specific exons
 
 `getGroupSpecificEvents()` compares each layer with all the others. An
 exon is specific when its PSI differs from the mean of the other layers
@@ -1233,7 +1245,7 @@ plotEvent(psi_layer, sce_as, event2plot, colors = layer_cols)
 > there, and what does VastDB say about them? Draw them with
 > `plotEvent()`.
 
-# Microexons
+# 9. Microexons
 
 **Microexons** are exons of at most 27 nucleotides. Many of them are
 included only in neurons, where the splicing factors SRRM4 (nSR100) and
@@ -1431,7 +1443,7 @@ wrap_plots(lapply(gsea_layers, function(l) {
 }))
 ```
 
-# Who includes the microexons? Imputing with ALRA
+# 10. Who includes the microexons? Imputing with ALRA
 
 SRRM4 and SRRM3 are expressed at low levels, so most spots show zero
 reads for them even where they are expressed: the spot captured none of
@@ -1494,7 +1506,7 @@ bind_rows(lapply(regulators, function(g) {
 > each layer before (`expr_df$Srrm4_raw`) and after ALRA
 > (`expr_df$Srrm4_ALRA`). Why could imputation also mislead us?
 
-# What next with a list of exons
+# 11. What next with a list of exons
 
 The layer-specific exons (`specific`), or the exons skipped in the ONL,
 are the starting point of many other analyses. Each needs a **background**

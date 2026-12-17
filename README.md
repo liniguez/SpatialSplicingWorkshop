@@ -27,7 +27,7 @@ ALRA. The section of the bulb comes from Lebrigand *et al.* (2023).
 | LiteraC: the pipeline and its quality control                  | 15 min      |
 | A `SpatialExperiment` and spot QC                              | 10 min      |
 | Finding the layers: single-cell style, BANKSY, authors' layers | 20 min      |
-| Splicing per spot: sparse counts, classes, beta-binomial test  | 20 min      |
+| Splicing per spot: classes, beta-binomial test                 | 20 min      |
 | VastDB, PSI per layer and layer-specific exons                 | 15 min      |
 | Microexons per layer and ALRA imputation                       | 15 min      |
 | What next with a list of exons                                 | 5 min       |
